@@ -84,18 +84,27 @@ var ErrReportLimit = errors.New("too many reports; try again later")
 // ErrOwnContent: you cannot report your own brain or note.
 var ErrOwnContent = errors.New("you cannot report your own content")
 
-// brainModeration returns "", "disabled" or "removed" for a brain.
+// modUnknown is what brainModeration answers when it cannot tell (a database or scan error): every caller treats any
+// non-empty status as "moderated", so a lookup fault closes the brain instead of reopening it.
+const modUnknown = "unknown"
+
+// brainModeration is the brain's moderation status: "" (no row), disabled, removed, or modUnknown on ANY lookup error other
+// than "no row". It fails closed.
 func (s *Store) brainModeration(ctx context.Context, ns string) string {
 	if ns == "" {
 		return ""
 	}
 	db, err := s.db(ctx)
 	if err != nil {
-		return ""
+		return modUnknown
 	}
 	var st string
-	if err := db.QueryRowContext(ctx, `SELECT status FROM brain_moderation WHERE namespace=$1`, ns).Scan(&st); err != nil {
+	err = db.QueryRowContext(ctx, `SELECT status FROM brain_moderation WHERE namespace=$1`, ns).Scan(&st)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ""
+	}
+	if err != nil {
+		return modUnknown
 	}
 	return st
 }
@@ -191,10 +200,21 @@ func scanReport(row rowScanner) (*Report, error) {
 	return &r, nil
 }
 
-func (s *Store) audit(ctx context.Context, q querier, actor, action, kind, target, ns, reportID, note string) {
-	_, _ = q.ExecContext(context.WithoutCancel(ctx), `
+// audit writes one audit row through q (a transaction, so it commits or rolls back with the decision it records).
+func (s *Store) audit(ctx context.Context, q querier, actor, action, kind, target, ns, reportID, note string) error {
+	_, err := q.ExecContext(ctx, `
 		INSERT INTO moderation_audit (actor, action, target_kind, target_id, namespace, report_id, note)
 		VALUES ($1,$2,$3,$4,$5,NULLIF($6,'')::uuid,$7)`, actor, action, kind, target, ns, reportID, clipRunes(note, moderationNoteMax))
+	return err
+}
+
+// testHookReportCounted is nil outside tests.
+var testHookReportCounted func()
+
+// lockKey takes a transaction-scoped advisory lock: concurrent transactions asking for the same key run one after the other.
+func lockKey(ctx context.Context, tx *sql.Tx, key string) error {
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, key)
+	return err
 }
 
 // ---- reports ------------------------------------------------------------------------
@@ -212,21 +232,36 @@ func (s *Store) CreateReport(ctx context.Context, reporter, kind, target, ns, re
 	if err != nil {
 		return nil, err
 	}
+	// Count, insert and audit run in ONE transaction behind a per-reporter lock, so parallel submissions cannot all
+	// pass the hourly/daily caps.
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if err := lockKey(ctx, tx, "modreport:"+reporter); err != nil {
+		return nil, err
+	}
 	var hour, day int
-	_ = db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE created_at > now() - interval '1 hour'), count(*)
-		FROM content_reports WHERE reporter_user_id=$1 AND created_at > now() - interval '1 day'`, reporter).Scan(&hour, &day)
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE created_at > now() - interval '1 hour'), count(*)
+		FROM content_reports WHERE reporter_user_id=$1 AND created_at > now() - interval '1 day'`, reporter).Scan(&hour, &day); err != nil {
+		return nil, err
+	}
 	if hour >= reportsPerHour || day >= reportsPerDay {
 		return nil, ErrReportLimit
 	}
+	if testHookReportCounted != nil {
+		testHookReportCounted() // tests widen the count→insert window here to prove the lock closes it
+	}
 	details = clipRunes(strings.TrimSpace(details), reportDetailsMax)
-	row := db.QueryRowContext(ctx, `
+	row := tx.QueryRowContext(ctx, `
 		INSERT INTO content_reports (target_kind, target_id, namespace, reporter_user_id, reason, details)
 		VALUES ($1,$2,$3,$4,$5,$6)
 		ON CONFLICT (reporter_user_id, target_kind, target_id) WHERE status = 'open' DO NOTHING
 		RETURNING `+reportCols, kind, target, ns, reporter, reason, details)
 	r, err := scanReport(row)
 	if errors.Is(err, sql.ErrNoRows) {
-		ex, err2 := scanReport(db.QueryRowContext(ctx, `SELECT `+reportCols+` FROM content_reports
+		ex, err2 := scanReport(tx.QueryRowContext(ctx, `SELECT `+reportCols+` FROM content_reports
 			WHERE reporter_user_id=$1 AND target_kind=$2 AND target_id=$3 AND status='open'`, reporter, kind, target))
 		if err2 != nil {
 			return nil, err2
@@ -237,7 +272,12 @@ func (s *Store) CreateReport(ctx context.Context, reporter, kind, target, ns, re
 	if err != nil {
 		return nil, err
 	}
-	s.audit(ctx, db, reporter, "report", kind, target, ns, r.ID, reason)
+	if err := s.audit(ctx, tx, reporter, "report", kind, target, ns, r.ID, reason); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 	return r, nil
 }
 
@@ -327,24 +367,15 @@ func (s *Store) targetPreview(ctx context.Context, r *Report) {
 	r.Target = t
 }
 
-// ModerateNote hides a note (status disabled|removed): chunk memories retired, graph node tombstoned, sync clients get a
-// tombstone. The note row keeps its content for its owner and the moderators.
-func (s *Store) ModerateNote(ctx context.Context, id, status, by string) (*Note, error) {
+// moderateNoteTx hides a note inside tx (status disabled|removed): the graph node is tombstoned like a delete and the
+// chunk bookkeeping is cleared. The caller commits, then calls afterNoteModerated.
+func (s *Store) moderateNoteTx(ctx context.Context, tx *sql.Tx, id, status, by string) (*Note, error) {
 	if status != ModDisabled && status != ModRemoved {
 		return nil, ErrInvalidInput
 	}
 	if !uuidRE.MatchString(id) {
 		return nil, ErrNotFound
 	}
-	db, err := s.db(ctx)
-	if err != nil {
-		return nil, err
-	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
 	cur, err := scanNote(tx.QueryRowContext(ctx, `SELECT `+noteCols+` FROM notes WHERE id=$1 FOR UPDATE`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -357,26 +388,21 @@ func (s *Store) ModerateNote(ctx context.Context, id, status, by string) (*Note,
 	if err := syncNoteGraph(ctx, tx, &graph); err != nil {
 		return nil, err
 	}
-	n, err := scanNote(tx.QueryRowContext(ctx, `
+	return scanNote(tx.QueryRowContext(ctx, `
 		UPDATE notes SET moderation_status=$2, moderated_at=now(), moderated_by=$3, chunk_hashes='{}', indexed_version=0,
 		       updated_at=clock_timestamp()
 		WHERE id=$1 RETURNING `+noteCols, id, status, by))
-	if err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	s.invalidateNoteMemories(ctx, n.Namespace, n.ID, 0, "moderation")
-	s.bumpEpoch(n.Namespace)
-	return n, nil
 }
 
-// RestoreNoteModeration undoes a disable/remove: the note is visible again and is re-indexed.
-func (s *Store) RestoreNoteModeration(ctx context.Context, id, by string) (*Note, error) {
-	if !uuidRE.MatchString(id) {
-		return nil, ErrNotFound
-	}
+// afterNoteModerated retires the note's chunk memories (recall, search) once the decision is committed.
+func (s *Store) afterNoteModerated(ctx context.Context, n *Note) {
+	s.invalidateNoteMemories(ctx, n.Namespace, n.ID, 0, "moderation")
+	s.bumpEpoch(n.Namespace)
+}
+
+// ModerateNote hides a note on its own (a moderator action outside a report). The note row keeps its content for its
+// owner and the moderators.
+func (s *Store) ModerateNote(ctx context.Context, id, status, by string) (*Note, error) {
 	db, err := s.db(ctx)
 	if err != nil {
 		return nil, err
@@ -386,6 +412,22 @@ func (s *Store) RestoreNoteModeration(ctx context.Context, id, by string) (*Note
 		return nil, err
 	}
 	defer tx.Rollback()
+	n, err := s.moderateNoteTx(ctx, tx, id, status, by)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	s.afterNoteModerated(ctx, n)
+	return n, nil
+}
+
+// restoreNoteTx undoes a disable/remove inside tx. The caller commits, then calls afterNoteRestored.
+func (s *Store) restoreNoteTx(ctx context.Context, tx *sql.Tx, id string) (*Note, error) {
+	if !uuidRE.MatchString(id) {
+		return nil, ErrNotFound
+	}
 	n, err := scanNote(tx.QueryRowContext(ctx, `
 		UPDATE notes SET moderation_status=NULL, moderated_at=NULL, moderated_by=NULL, updated_at=clock_timestamp()
 		WHERE id=$1 AND moderation_status IS NOT NULL RETURNING `+noteCols, id))
@@ -398,15 +440,54 @@ func (s *Store) RestoreNoteModeration(ctx context.Context, id, by string) (*Note
 	if err := syncNoteGraph(ctx, tx, n); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
+	return n, nil
+}
+
+// afterNoteRestored re-indexes a restored note once the decision is committed.
+func (s *Store) afterNoteRestored(ctx context.Context, n *Note, by string) {
 	if !n.Deleted {
 		n.chunkHashes = nil
 		s.indexNote(ctx, n, NoteAuthor{UserID: by, Source: "api"})
 	}
 	s.bumpEpoch(n.Namespace)
+}
+
+// RestoreNoteModeration undoes a disable/remove: the note is visible again and is re-indexed.
+func (s *Store) RestoreNoteModeration(ctx context.Context, id, by string) (*Note, error) {
+	db, err := s.db(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	n, err := s.restoreNoteTx(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	s.afterNoteRestored(ctx, n, by)
 	return n, nil
+}
+
+// setBrainModerationTx disables/removes a brain inside tx; status "" restores it.
+func (s *Store) setBrainModerationTx(ctx context.Context, q querier, ns, status, reason, by string) error {
+	if status == "" {
+		_, err := q.ExecContext(ctx, `DELETE FROM brain_moderation WHERE namespace=$1`, ns)
+		return err
+	}
+	if status != ModDisabled && status != ModRemoved {
+		return ErrInvalidInput
+	}
+	_, err := q.ExecContext(ctx, `
+		INSERT INTO brain_moderation (namespace, status, reason, moderated_by) VALUES ($1,$2,$3,$4)
+		ON CONFLICT (namespace) DO UPDATE SET status=EXCLUDED.status, reason=EXCLUDED.reason, moderated_by=EXCLUDED.moderated_by, moderated_at=now()`,
+		ns, status, clipRunes(reason, moderationNoteMax), by)
+	return err
 }
 
 // SetBrainModeration disables/removes a brain; status "" restores it.
@@ -415,31 +496,36 @@ func (s *Store) SetBrainModeration(ctx context.Context, ns, status, reason, by s
 	if err != nil {
 		return err
 	}
-	if status == "" {
-		_, err = db.ExecContext(ctx, `DELETE FROM brain_moderation WHERE namespace=$1`, ns)
-	} else {
-		if status != ModDisabled && status != ModRemoved {
-			return ErrInvalidInput
-		}
-		_, err = db.ExecContext(ctx, `
-			INSERT INTO brain_moderation (namespace, status, reason, moderated_by) VALUES ($1,$2,$3,$4)
-			ON CONFLICT (namespace) DO UPDATE SET status=EXCLUDED.status, reason=EXCLUDED.reason, moderated_by=EXCLUDED.moderated_by, moderated_at=now()`,
-			ns, status, clipRunes(reason, moderationNoteMax), by)
-	}
+	err = s.setBrainModerationTx(ctx, db, ns, status, reason, by)
 	s.bumpEpoch(ns)
 	return err
 }
 
+// brainOwnersTx lists the owners of a brain (who get the notice) through q.
+func brainOwnersTx(ctx context.Context, q querier, ns string) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT user_id FROM brain_members WHERE namespace=$1 AND role='owner'`, ns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var u string
+		if err := rows.Scan(&u); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
 // ResolveReport applies action (disable|remove|dismiss) to the report's target and closes every open report of the same
 // target with that outcome. It returns the resolved report and the user ids to notify (the content's owners).
+//
+// The target change, the closing of the reports and every audit row are ONE transaction behind a per-target lock: two
+// moderators resolving the same target (or report) at once run one after the other and the second gets ErrConflict; an
+// audit failure undoes the decision instead of leaving content hidden with no record.
 func (s *Store) ResolveReport(ctx context.Context, id, action, actor, note string) (*Report, []string, error) {
-	rep, err := s.GetReport(ctx, id)
-	if err != nil {
-		return nil, nil, err
-	}
-	if rep.Status != "open" {
-		return rep, nil, ErrConflict
-	}
 	var status string
 	switch action {
 	case "disable":
@@ -451,39 +537,54 @@ func (s *Store) ResolveReport(ctx context.Context, id, action, actor, note strin
 	default:
 		return nil, nil, ErrInvalidInput
 	}
+	rep, err := s.GetReport(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
 	db, err := s.db(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer tx.Rollback()
+	if err := lockKey(ctx, tx, "modtarget:"+rep.TargetKind+":"+rep.TargetID); err != nil {
+		return nil, nil, err
+	}
+	// Re-read under the lock: the report may have been closed while this call waited.
+	cur, err := scanReport(tx.QueryRowContext(ctx, `SELECT `+reportCols+` FROM content_reports WHERE id=$1::uuid FOR UPDATE`, rep.ID))
+	if err != nil {
+		return nil, nil, err
+	}
+	if cur.Status != "open" {
+		return cur, nil, ErrConflict
+	}
 	var owners []string
+	var moderated *Note
 	if status != "dismissed" {
 		switch rep.TargetKind {
 		case "note":
-			n, err := s.ModerateNote(ctx, rep.TargetID, status, actor)
+			n, err := s.moderateNoteTx(ctx, tx, rep.TargetID, status, actor)
 			if err != nil {
 				return nil, nil, err
 			}
+			moderated = n
 			if n.OwnerUserID != "" {
 				owners = append(owners, n.OwnerUserID)
 			}
 		case "brain":
-			if err := s.SetBrainModeration(ctx, rep.TargetID, status, note, actor); err != nil {
+			if err := s.setBrainModerationTx(ctx, tx, rep.TargetID, status, note, actor); err != nil {
 				return nil, nil, err
 			}
-			rows, err := db.QueryContext(ctx, `SELECT user_id FROM brain_members WHERE namespace=$1 AND role='owner'`, rep.TargetID)
-			if err == nil {
-				for rows.Next() {
-					var u string
-					if rows.Scan(&u) == nil {
-						owners = append(owners, u)
-					}
-				}
-				rows.Close()
+			if owners, err = brainOwnersTx(ctx, tx, rep.TargetID); err != nil {
+				return nil, nil, err
 			}
 		}
 	}
 	note = clipRunes(strings.TrimSpace(note), moderationNoteMax)
-	rows, err := db.QueryContext(ctx, `
+	rows, err := tx.QueryContext(ctx, `
 		UPDATE content_reports SET status=$4, resolved_at=now(), resolved_by=$5, resolution_note=$6
 		WHERE target_kind=$1 AND target_id=$2 AND status='open' AND ($3::uuid = id OR $4 <> 'dismissed')
 		RETURNING id::text`, rep.TargetKind, rep.TargetID, rep.ID, status, actor, note)
@@ -493,58 +594,94 @@ func (s *Store) ResolveReport(ctx context.Context, id, action, actor, note strin
 	var closed []string
 	for rows.Next() {
 		var rid string
-		if rows.Scan(&rid) == nil {
-			closed = append(closed, rid)
+		if err := rows.Scan(&rid); err != nil {
+			rows.Close()
+			return nil, nil, err
 		}
+		closed = append(closed, rid)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, nil, err
 	}
 	rows.Close()
 	for _, rid := range closed {
-		s.audit(ctx, db, actor, action, rep.TargetKind, rep.TargetID, rep.Namespace, rid, note)
+		if err := s.audit(ctx, tx, actor, action, rep.TargetKind, rep.TargetID, rep.Namespace, rid, note); err != nil {
+			return nil, nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, nil, err
+	}
+	if moderated != nil {
+		s.afterNoteModerated(ctx, moderated)
+	}
+	if rep.TargetKind == "brain" && status != "dismissed" {
+		s.bumpEpoch(rep.TargetID)
 	}
 	out, _ := s.GetReport(ctx, rep.ID)
 	return out, owners, nil
 }
 
-// RestoreTarget lifts a disable/remove on a brain or a note (the outcome of an appeal).
+// RestoreTarget lifts a disable/remove on a brain or a note (the outcome of an appeal). The restore and its audit row are
+// one transaction behind the same per-target lock as ResolveReport.
 func (s *Store) RestoreTarget(ctx context.Context, kind, target, actor, note string) (string, []string, error) {
+	if kind != "note" && kind != "brain" {
+		return "", nil, ErrInvalidInput
+	}
 	db, err := s.db(ctx)
 	if err != nil {
 		return "", nil, err
 	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", nil, err
+	}
+	defer tx.Rollback()
+	if err := lockKey(ctx, tx, "modtarget:"+kind+":"+target); err != nil {
+		return "", nil, err
+	}
 	var ns string
 	var owners []string
+	var restored *Note
 	switch kind {
 	case "note":
-		n, err := s.RestoreNoteModeration(ctx, target, actor)
+		n, err := s.restoreNoteTx(ctx, tx, target)
 		if err != nil {
 			return "", nil, err
 		}
-		ns = n.Namespace
+		restored, ns = n, n.Namespace
 		if n.OwnerUserID != "" {
 			owners = append(owners, n.OwnerUserID)
 		}
 	case "brain":
-		if s.brainModeration(ctx, target) == "" {
+		var one int
+		err := tx.QueryRowContext(ctx, `SELECT 1 FROM brain_moderation WHERE namespace=$1 FOR UPDATE`, target).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil, ErrNotFound
 		}
-		if err := s.SetBrainModeration(ctx, target, "", "", actor); err != nil {
+		if err != nil {
+			return "", nil, err
+		}
+		if err := s.setBrainModerationTx(ctx, tx, target, "", "", actor); err != nil {
 			return "", nil, err
 		}
 		ns = target
-		rows, err := db.QueryContext(ctx, `SELECT user_id FROM brain_members WHERE namespace=$1 AND role='owner'`, target)
-		if err == nil {
-			for rows.Next() {
-				var u string
-				if rows.Scan(&u) == nil {
-					owners = append(owners, u)
-				}
-			}
-			rows.Close()
+		if owners, err = brainOwnersTx(ctx, tx, target); err != nil {
+			return "", nil, err
 		}
-	default:
-		return "", nil, ErrInvalidInput
 	}
-	s.audit(ctx, db, actor, "restore", kind, target, ns, "", note)
+	if err := s.audit(ctx, tx, actor, "restore", kind, target, ns, "", note); err != nil {
+		return "", nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", nil, err
+	}
+	if restored != nil {
+		s.afterNoteRestored(ctx, restored, actor)
+	} else {
+		s.bumpEpoch(ns)
+	}
 	return ns, owners, nil
 }
 
