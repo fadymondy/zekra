@@ -6,6 +6,7 @@ import { ZEKRA_MARK } from "@/lib/brand/mark"
 import { dirForLocale, LOCALE_NAMES } from "@/lib/i18n-locale"
 import { APP_URL, SITE_LOCALES } from "@/lib/site/config"
 import type { Landing } from "@/lib/site/landing"
+import { LEGAL_DOCS, LEGAL_LABEL } from "@/lib/site/legal"
 
 /*
 The foot of every zekra.dev page. Ported from fadymondy.com-v2 product-footer.tsx without the
@@ -49,6 +50,11 @@ export function SiteFooter({
         <a href={APP_URL} className={link}>
           {isArabic ? "اللوحة" : "Console"}
         </a>
+        {LEGAL_DOCS.map((d) => (
+          <Link key={d} href={`/${locale}/${d}`} className={link}>
+            {LEGAL_LABEL[d][isArabic ? "ar" : "en"]}
+          </Link>
+        ))}
         {/* Every other language as a plain link (crawlable; the header has the menu). */}
         {SITE_LOCALES.filter((l) => l !== locale).map((l) => (
           <a key={l} href={`/${l}${path}`} hrefLang={l} lang={l} dir={dirForLocale(l)} className={link}>
