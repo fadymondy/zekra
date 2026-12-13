@@ -6,6 +6,7 @@ import {
   CircleHelp,
   Download,
   Ellipsis,
+  Flag,
   FolderOpen,
   KeyRound,
   NotebookText,
@@ -61,9 +62,14 @@ const ROLE_KEYS: Record<string, TKey> = {
   viewer: "brains.role.viewer",
 };
 
-export type BrainAction = "open" | BrainTab | "export" | "delete";
+export type BrainAction = "open" | BrainTab | "export" | "report" | "delete";
 
 type ActionDef = { id: BrainAction; label: string; icon: ReactNode; destructive?: boolean; sepBefore?: boolean };
+
+/** A brain someone shared with me (I am not its owner or an admin) can be reported. */
+export function canReportBrain(role?: string): boolean {
+  return role === "editor" || role === "viewer";
+}
 
 function useActions(brain: BrainListItem): ActionDef[] {
   const { t } = useI18n();
@@ -74,6 +80,7 @@ function useActions(brain: BrainListItem): ActionDef[] {
     { id: "vault", label: t("brains.menu.vault"), icon: <KeyRound /> },
     { id: "export", label: t("brains.menu.export"), icon: <Download />, sepBefore: true },
   ];
+  if (canReportBrain(brain.role)) list.push({ id: "report", label: `${t("mod.report")}…`, icon: <Flag />, sepBefore: true });
   if (canDelete(brain.role)) list.push({ id: "delete", label: t("brains.menu.delete"), icon: <Trash2 />, destructive: true, sepBefore: true });
   return list;
 }

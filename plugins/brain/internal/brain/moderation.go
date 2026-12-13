@@ -43,9 +43,12 @@ const (
 	ModRemoved  = "removed"
 )
 
-// Report reasons.
-var reportReasons = map[string]bool{"spam": true, "harassment": true, "hate": true, "sexual": true, "violence": true,
-	"illegal": true, "copyright": true, "privacy": true, "other": true}
+// Report reasons: the content guidelines of the Terms (section 7), so a report names the rule it says was broken.
+var reportReasons = map[string]bool{
+	"child_safety": true, "intimate_images": true, "violence": true, "hate": true, "harassment": true, "privacy": true,
+	"fraud": true, "malware": true, "copyright": true, "illegal": true, "spam": true, "other": true,
+	"sexual": true, // older clients
+}
 
 const (
 	reportDetailsMax    = 2000
@@ -305,7 +308,7 @@ func (s *Store) targetPreview(ctx context.Context, r *Report) {
 	case "note":
 		if n, err := s.GetNote(ctx, r.TargetID); err == nil {
 			t.Exists, t.Title, t.Body, t.Owner, t.Status = true, n.Title, clipRunes(n.Body, 4000), n.OwnerUserID, n.ModerationStatus
-			t.Link = "/brain/" + url.PathEscape(n.Namespace) + "/notes/" + n.ID
+			t.Link = "/b/" + url.PathEscape(n.Namespace) + "/notes?id=" + n.ID
 		}
 	case "brain":
 		t.Status = s.brainModeration(ctx, r.TargetID)
@@ -319,7 +322,7 @@ func (s *Store) targetPreview(ctx context.Context, r *Report) {
 			t.Title = prof.DisplayName
 		}
 		_ = db.QueryRowContext(ctx, `SELECT user_id FROM brain_members WHERE namespace=$1 AND role='owner' ORDER BY created_at LIMIT 1`, r.TargetID).Scan(&t.Owner)
-		t.Link = "/brain/" + url.PathEscape(r.TargetID)
+		t.Link = "/b/" + url.PathEscape(r.TargetID)
 	}
 	r.Target = t
 }

@@ -1,8 +1,8 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-import { ApiError, type Brain, type Note, type NotePatch } from "../../lib/api";
+import { ApiError, authApi, type Brain, type Note, type NotePatch, type User } from "../../lib/api";
 import { bridge } from "../../lib/bridge";
 import { useI18n } from "../../lib/i18n";
 import { useCommands } from "../../shell/commands";
@@ -11,7 +11,9 @@ import { AppearancePicker } from "../editor/appearance-picker";
 import { exportNote } from "../editor/export";
 import type { NoteMenuAction } from "./note-menu";
 import { notesApi } from "./notes-api";
+import { isLocalNoteId } from "../../services/offline";
 import { noteMarkdown } from "./notes-model";
+import { ReportDialog, type ReportTarget } from "./report-dialog";
 import { VersionHistoryDialog } from "./version-history-dialog";
 
 /*
@@ -41,11 +43,31 @@ export function useNoteActions({ token, brain, latest, onChanged, onRemoved, onO
   onOpen: (note: Note, how: "open" | "open-new-tab" | "open-side") => void;
   /** Rename: open the note and select its title (default: the focused editor). */
   onRename?: (note: Note) => void;
-}): { run: (note: Note, action: NoteMenuAction) => void; dialogs: ReactNode } {
+}): { run: (note: Note, action: NoteMenuAction) => void; dialogs: ReactNode; canReport: (note: Note) => boolean } {
   const { t, dir } = useI18n();
   const commands = useCommands();
   const [history, setHistory] = useState<Note | null>(null);
   const [styling, setStyling] = useState<Note | null>(null);
+  const [reporting, setReporting] = useState<ReportTarget | null>(null);
+  // Who I am, to offer "Report" only on notes that are not mine (the server refuses a report of your own).
+  const [me, setMe] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void authApi
+      .me(token)
+      .then((r) => {
+        const u = "user" in r && r.user ? r.user : (r as User);
+        if (alive && u?.id != null) setMe(String(u.id));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [token]);
+  const canReport = useCallback(
+    (note: Note) => !!me && !!note.ownerUserId && !isLocalNoteId(note.id) && String(note.ownerUserId) !== me,
+    [me],
+  );
 
   const fail = useCallback(
     (e: unknown) => {
@@ -108,6 +130,9 @@ export function useNoteActions({ token, brain, latest, onChanged, onRemoved, onO
           return;
         case "versions":
           setHistory(latest(note));
+          return;
+        case "report":
+          setReporting({ kind: "note", id: note.id });
           return;
         case "copy":
           void bridge()
@@ -184,6 +209,7 @@ export function useNoteActions({ token, brain, latest, onChanged, onRemoved, onO
           ) : null}
         </DialogContent>
       </Dialog>
+      <ReportDialog target={reporting} token={token} onOpenChange={(o) => !o && setReporting(null)} />
       <VersionHistoryDialog
         note={history}
         token={token}
@@ -196,5 +222,5 @@ export function useNoteActions({ token, brain, latest, onChanged, onRemoved, onO
     </>
   );
 
-  return { run, dialogs };
+  return { run, dialogs, canReport };
 }

@@ -17,8 +17,9 @@ import mid from "../i18n/mid"; // importers, opened documents, markdown extras, 
 import shell from "../i18n/shell"; // macOS shell: sidebar, toolbar, notes list
 import updates from "../i18n/updates"; // Software Update: loader, ready card, sheet, About
 import windows from "../i18n/windows"; // app windows: Settings, Spotlight, New Note/Brain
+import moderation from "../i18n/moderation"; // report a note or brain; legal.reporting
 
-const DESKTOP_FEATURE_DICTS = [presentationsVaultLock, account, notesWs, mid, shell, updates, windows];
+const DESKTOP_FEATURE_DICTS = [presentationsVaultLock, account, notesWs, mid, shell, updates, windows, moderation];
 type DesktopFeatureKey =
   | DictKey<typeof presentationsVaultLock>
   | DictKey<typeof account>
@@ -26,7 +27,8 @@ type DesktopFeatureKey =
   | DictKey<typeof mid>
   | DictKey<typeof shell>
   | DictKey<typeof updates>
-  | DictKey<typeof windows>;
+  | DictKey<typeof windows>
+  | DictKey<typeof moderation>;
 
 import type { LocaleId } from "./bridge";
 

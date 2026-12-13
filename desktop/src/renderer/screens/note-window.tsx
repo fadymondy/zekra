@@ -167,7 +167,7 @@ export function NoteWindow({ ns: initialNs, id: initialId }: { ns: string | null
             }}
             onStatus={() => undefined}
             onMenu={(n, anchor) =>
-              void showMenu(noteMenuItems(n, t, { canWrite: brain.canWrite, showOpen: false, canOpenWindow: false }), anchor).then((mid) => {
+              void showMenu(noteMenuItems(n, t, { canWrite: brain.canWrite, showOpen: false, canOpenWindow: false, canReport: actions.canReport(n) }), anchor).then((mid) => {
                 const a = mid ? noteMenuAction(mid) : null;
                 if (a) actions.run(n, a);
               })

@@ -3,7 +3,7 @@
 import { useParams, useSelectedLayoutSegment } from "next/navigation"
 import { AppShell } from "@/components/shell/app-shell"
 import { ForbiddenState } from "@/components/states-extra"
-import { ACCOUNT_NAV, ADMIN_NAV, brainNav } from "@/lib/nav"
+import { ACCOUNT_NAV, ADMIN_NAV, MODERATION_NAV, brainNav } from "@/lib/nav"
 import { isAdmin, useMe } from "@/lib/queries"
 
 // One shell for every signed-in area (brains, a brain's workspace, account, admin). It lives in this
@@ -31,6 +31,10 @@ export default function SignedInLayout({ children }: { children: React.ReactNode
         {children}
       </AppShell>
     )
+  }
+  if (section === "moderation") {
+    // Moderators are not admins: their queue lives outside /admin. The API enforces the role on every call.
+    return <AppShell groups={MODERATION_NAV}>{children}</AppShell>
   }
   return <AppShell groups={section === "account" ? ACCOUNT_NAV : undefined}>{children}</AppShell>
 }

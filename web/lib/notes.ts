@@ -12,6 +12,8 @@ export type Note = {
   id: string
   namespace: string
   ownerUserId?: string
+  /** "disabled" | "removed" after a moderator acted on a report; absent otherwise. */
+  moderationStatus?: string
   title: string
   /** A one-line summary under the title; "" or absent means none. */
   description?: string

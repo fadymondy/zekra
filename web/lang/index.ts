@@ -49,6 +49,8 @@ import notificationsEn from "./notifications.en.json"
 import notificationsAr from "./notifications.ar.json"
 import mediaEn from "./media.en.json"
 import mediaAr from "./media.ar.json"
+import moderationEn from "./moderation.en.json"
+import moderationAr from "./moderation.ar.json"
 
 type Dict = Record<string, string>
 export const EN: Dict = {
@@ -59,6 +61,7 @@ export const EN: Dict = {
   ...presentationsEn,
   ...notificationsEn,
   ...mediaEn,
+  ...moderationEn,
   ...commonEn,
   ...shellEn,
   ...authEn,
@@ -84,6 +87,7 @@ export const AR: Dict = {
   ...presentationsAr,
   ...notificationsAr,
   ...mediaAr,
+  ...moderationAr,
   ...commonAr,
   ...shellAr,
   ...authAr,

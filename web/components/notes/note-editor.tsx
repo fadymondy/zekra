@@ -30,6 +30,7 @@ import {
   PinOffIcon,
   PlusIcon,
   Trash2Icon,
+  FlagIcon,
   XIcon,
 } from "lucide-react";
 import {
@@ -66,9 +67,12 @@ import { NoteTile } from "@/components/notes/note-list-row";
 import { NoteExportItems } from "@/components/notes/note-export";
 import { NoteEditorWysiwyg } from "@/components/notes/note-editor-wysiwyg";
 import { TagCombobox } from "@/components/notes/tag-combobox";
+import { ModerationBanner } from "@/components/moderation/banner";
+import { ReportDialog } from "@/components/moderation/report-dialog";
 import { ApiError } from "@/lib/api";
 import { refreshGraph, type Entity } from "@/lib/graph-edit";
 import { useTranslations } from "@/lib/i18n";
+import { useMe } from "@/lib/queries";
 import {
   NoteConflict,
   notesApi,
@@ -135,6 +139,13 @@ export function NoteEditor({
   initialMode?: "write" | "preview";
 }) {
   const { t, locale, isRtl, timeAgo, formatDate } = useTranslations();
+  const me = useMe();
+  const [reportOpen, setReportOpen] = useState(false);
+  // A note that is not mine can be reported; a note a moderator disabled shows its owner why it is read-only.
+  const notMine =
+    !!me.data &&
+    !!note.ownerUserId &&
+    String(me.data.id) !== String(note.ownerUserId);
   const [draft, setDraft] = useState<Draft>(() => toDraft(note));
   const [server, setServer] = useState<Note>(note);
   const [state, setState] = useState<SaveState>("idle");
@@ -364,6 +375,10 @@ export function NoteEditor({
         </div>
       ) : null}
 
+      {server.moderationStatus ? (
+        <ModerationBanner kind="note" status={server.moderationStatus} />
+      ) : null}
+
       {!server.indexed && server.indexError ? (
         <p
           className={cn(
@@ -545,6 +560,15 @@ export function NoteEditor({
                   surface: previewRef.current,
                 }}
               />
+              {notMine ? (
+                <DropdownMenuItem
+                  onClick={() => setReportOpen(true)}
+                  data-testid="report-note"
+                >
+                  <FlagIcon />
+                  {t("moderation.reportNote")}
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="danger"
@@ -686,6 +710,14 @@ export function NoteEditor({
         ) : null}
       </div>
 
+      {notMine ? (
+        <ReportDialog
+          targetKind="note"
+          targetId={note.id}
+          open={reportOpen}
+          onOpenChange={setReportOpen}
+        />
+      ) : null}
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
