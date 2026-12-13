@@ -1,5 +1,6 @@
 import { AI_SUMMARY, INDEXNOW_KEY, SITE_LOCALES, SITE_URL, siteUrl } from "@/lib/site/config"
 import { loadDocs, summarise } from "@/lib/site/docs"
+import { LEGAL_DOCS } from "@/lib/site/legal"
 import { landing } from "@/lib/site/landing"
 
 /*
@@ -15,6 +16,8 @@ const esc = (s: string) =>
 function paths(): { path: string; priority: number }[] {
   return [
     { path: "", priority: 1 },
+    // Only the canonical addresses; /legal/{doc} is the same page and names these as canonical.
+    ...LEGAL_DOCS.map((d) => ({ path: `/${d}`, priority: 0.4 })),
     ...loadDocs().pages.map((p) => ({ path: `/docs${p.slug ? `/${p.slug}` : ""}`, priority: p.slug ? 0.7 : 0.8 })),
   ]
 }
