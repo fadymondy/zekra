@@ -1,7 +1,6 @@
 {
   "moderation.report": "إبلاغ",
   "moderation.reportNote": "الإبلاغ عن هذه الملاحظة",
-  "moderation.reportBrain": "الإبلاغ عن هذا العقل",
   "moderation.dialog.titleNote": "الإبلاغ عن هذه الملاحظة",
   "moderation.dialog.titleBrain": "الإبلاغ عن هذا العقل",
   "moderation.dialog.help": "أخبرنا بالقاعدة التي يخالفها. يراجع شخص من فريقنا كل بلاغ. من فضلك لا تنسخ المحتوى الضار داخل بلاغك.",
@@ -42,7 +41,7 @@
   "moderation.queue.kindBrain": "عقل",
   "moderation.queue.reportedBy": "المُبلِّغ: {who}",
   "moderation.queue.owner": "المالك: {who}",
-  "moderation.queue.noteCount": "{n, plural, one {# ملاحظة} two {ملاحظتان} few {# ملاحظات} other {# ملاحظة}}",
+  "moderation.queue.noteCount": "الملاحظات: {n}",
   "moderation.queue.gone": "المحتوى لم يعد موجودًا.",
   "moderation.queue.state.disabled": "معطَّل",
   "moderation.queue.state.removed": "مُزال",
@@ -54,7 +53,6 @@
   "moderation.action.done": "تم.",
   "moderation.action.confirmRemove": "هل تريد إزالة هذا المحتوى؟ لن يراه المالك بعد الآن. هذا لمحتوى لا يجوز الاحتفاظ به.",
   "moderation.action.confirmDisable": "هل تريد تعطيل هذا المحتوى؟ سيتوقف الجميع عدا مالكه والمشرفين عن رؤيته، على الويب وفي التطبيقات وفي البحث وعبر MCP.",
-  "moderation.audit.title": "سجل المراجعة",
   "moderation.audit.empty": "لا شيء مسجّل بعد.",
   "moderation.audit.col.when": "الوقت",
   "moderation.audit.col.who": "بواسطة",
@@ -68,8 +66,9 @@
   "moderation.mine.appealButton": "أرسل اعتراضًا بالبريد",
   "moderation.mine.disabled": "معطَّل: لا يراه غيرك والمشرفون",
   "moderation.mine.removed": "مُزال",
-  "moderation.banner.disabled": "عُطِّل {kind, select, brain {هذا العقل} other {هذه الملاحظة}} بعد بلاغ. لا يراه غيرك والمشرفون ولا يمكن تعديله. للاستئناف راسل {email}.",
-  "moderation.banner.removed": "أُزيل {kind, select, brain {هذا العقل} other {هذه الملاحظة}} بعد بلاغ.",
-  "moderation.brainHidden": "مخفي بعد بلاغ",
-  "moderation.queue.openTarget": "فتح"
+  "moderation.queue.openTarget": "فتح",
+  "moderation.banner.disabledNote": "عُطّلت هذه الملاحظة بعد بلاغ. لا يراها غيرك والمشرفون ولا يمكن تعديلها. للاستئناف راسل {email}.",
+  "moderation.banner.disabledBrain": "عُطّل هذا العقل بعد بلاغ. لا يراه غيرك والمشرفون ولا يمكن تعديله. للاستئناف راسل {email}.",
+  "moderation.banner.removedNote": "أُزيلت هذه الملاحظة بعد بلاغ.",
+  "moderation.banner.removedBrain": "أُزيل هذا العقل بعد بلاغ."
 }

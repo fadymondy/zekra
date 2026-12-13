@@ -1,7 +1,6 @@
 {
   "moderation.report": "Report",
   "moderation.reportNote": "Report this note",
-  "moderation.reportBrain": "Report this brain",
   "moderation.dialog.titleNote": "Report this note",
   "moderation.dialog.titleBrain": "Report this brain",
   "moderation.dialog.help": "Tell us which rule it breaks. A person on our team reviews every report. Please do not copy the harmful content into your report.",
@@ -42,7 +41,7 @@
   "moderation.queue.kindBrain": "Brain",
   "moderation.queue.reportedBy": "Reported by {who}",
   "moderation.queue.owner": "Owner: {who}",
-  "moderation.queue.noteCount": "{n, plural, one {# note} other {# notes}}",
+  "moderation.queue.noteCount": "Notes: {n}",
   "moderation.queue.gone": "The content no longer exists.",
   "moderation.queue.state.disabled": "Disabled",
   "moderation.queue.state.removed": "Removed",
@@ -54,7 +53,6 @@
   "moderation.action.done": "Done.",
   "moderation.action.confirmRemove": "Remove this content? The owner will not see it any more. This is meant for content that must not be kept.",
   "moderation.action.confirmDisable": "Disable this content? Everyone except its owner and admins stops seeing it, on the web, in the apps, in search and over MCP.",
-  "moderation.audit.title": "Audit log",
   "moderation.audit.empty": "Nothing recorded yet.",
   "moderation.audit.col.when": "When",
   "moderation.audit.col.who": "By",
@@ -68,8 +66,9 @@
   "moderation.mine.appealButton": "Email an appeal",
   "moderation.mine.disabled": "Disabled: only you and admins can see it",
   "moderation.mine.removed": "Removed",
-  "moderation.banner.disabled": "This {kind, select, brain {brain} other {note}} was disabled after a report. Only you and admins can see it, and it cannot be edited. To appeal, email {email}.",
-  "moderation.banner.removed": "This {kind, select, brain {brain} other {note}} was removed after a report.",
-  "moderation.brainHidden": "Hidden after a report",
-  "moderation.queue.openTarget": "Open"
+  "moderation.queue.openTarget": "Open",
+  "moderation.banner.disabledNote": "This note was disabled after a report. Only you and admins can see it, and it cannot be edited. To appeal, email {email}.",
+  "moderation.banner.disabledBrain": "This brain was disabled after a report. Only you and admins can see it, and it cannot be edited. To appeal, email {email}.",
+  "moderation.banner.removedNote": "This note was removed after a report.",
+  "moderation.banner.removedBrain": "This brain was removed after a report."
 }

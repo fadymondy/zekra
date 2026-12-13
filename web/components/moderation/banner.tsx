@@ -13,7 +13,7 @@ export function ModerationBanner({ kind, status }: { kind: "note" | "brain"; sta
   return (
     <div role="status" data-testid="moderation-banner" className="flex items-start gap-2.5 border-b border-nq-danger/30 bg-nq-danger/10 px-4 py-2.5 text-sm text-nq-danger">
       <ShieldAlertIcon className="mt-0.5 size-4 shrink-0" />
-      <p>{t(status === "removed" ? "moderation.banner.removed" : "moderation.banner.disabled", { kind, email })}</p>
+      <p>{t(`moderation.banner.${status === "removed" ? "removed" : "disabled"}${kind === "brain" ? "Brain" : "Note"}`, { email })}</p>
     </div>
   )
 }
