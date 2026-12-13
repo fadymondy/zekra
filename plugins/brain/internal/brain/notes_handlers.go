@@ -93,6 +93,15 @@ func (s *Service) loadNoteFor(w http.ResponseWriter, r *http.Request, write bool
 		writeErr(w, err)
 		return nil, false
 	}
+	// A moderated note does not exist for anyone who may not see it (moderation.go).
+	if viewer, all := s.viewerOf(r); !noteSeenBy(n, viewer, all) {
+		writeErr(w, ErrNotFound)
+		return nil, false
+	}
+	if write && n.ModerationStatus != "" {
+		writeJSON(w, http.StatusLocked, apiErr("moderated", "this note was disabled by a moderator; to appeal, email "+appealEmail()))
+		return nil, false
+	}
 	ok := s.canRead(r, n.Namespace)
 	if write {
 		ok = s.canWrite(r, n.Namespace)
@@ -172,6 +181,7 @@ func (s *Service) ListNotes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	q.Viewer, q.SeeModerated = s.viewerOf(r)
 	page, err := s.Store.ListNotes(r.Context(), q)
 	if err != nil {
 		writeErr(w, err)
@@ -446,6 +456,8 @@ type BrainChoice struct {
 	Role      string `json:"role"` // admin | owner | editor | viewer
 	CanWrite  bool   `json:"canWrite"`
 	Memories  int    `json:"memories"`
+	// Moderation is "disabled" for the owner's own moderated brain (read only); anyone else never gets such a brain.
+	Moderation string `json:"moderation,omitempty"`
 	ProfileSummary
 }
 
@@ -498,7 +510,12 @@ func (s *Service) brainsForUser(r *http.Request, c caller) ([]BrainChoice, error
 		return out, err
 	}
 	for _, m := range ms {
-		out = append(out, BrainChoice{Namespace: m.Namespace, Role: m.Role, CanWrite: m.Role != "viewer", Memories: counts[m.Namespace]})
+		rd, wr := s.Store.moderatedBrainAccess(ctx, m.Namespace, c.userID, true, m.Role != "viewer")
+		if !rd {
+			continue // a moderated brain is hidden from its members (its owner keeps a DISABLED one, read only)
+		}
+		out = append(out, BrainChoice{Namespace: m.Namespace, Role: m.Role, CanWrite: wr, Memories: counts[m.Namespace],
+			Moderation: s.Store.brainModeration(ctx, m.Namespace)})
 	}
 	return out, nil
 }

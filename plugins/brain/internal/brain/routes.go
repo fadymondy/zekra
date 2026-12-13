@@ -104,6 +104,9 @@ func (s *Service) RegisterRoutes(r chi.Router, secured func(http.HandlerFunc) ht
 	r.Post("/api/me/notifications/read", sec(s.MarkNotificationsRead))
 	r.Delete("/api/me/notifications/{id}", sec(s.DeleteNotification))
 
+	// Reporting + moderation of shared content (moderation.go).
+	s.mountModeration(r, sec)
+
 	// Presentations (presentations_handlers.go), incl. the public share view.
 	s.mountPresentations(r, sec)
 

@@ -154,7 +154,8 @@ func (s *Store) userAccess(ctx context.Context, userID string, roles []string, n
 	if err != nil || role == "" {
 		return false, false
 	}
-	return true, role == "owner" || role == "editor"
+	// A moderated brain (moderation.go): hidden from its members; its owner may still read a DISABLED one.
+	return s.moderatedBrainAccess(ctx, ns, userID, true, role == "owner" || role == "editor")
 }
 
 // oauthCan decides one OAuth call: the grant must name the brain (and allow
@@ -212,7 +213,19 @@ func (s *Service) readableNamespaces(r *http.Request) (all bool, list []string) 
 			}
 		}
 	}
-	return false, list
+	return false, s.dropModerated(ctx, c, list)
+}
+
+// dropModerated removes moderated brains from a list: a person keeps their own DISABLED brain (read only), nobody else does.
+func (s *Service) dropModerated(ctx context.Context, c caller, list []string) []string {
+	out := list[:0:0]
+	for _, ns := range list {
+		if rd, _ := s.Store.moderatedBrainAccess(ctx, ns, c.userID, true, false); !rd {
+			continue
+		}
+		out = append(out, ns)
+	}
+	return out
 }
 
 // --- brain_members -------------------------------------------------------------
