@@ -1018,3 +1018,65 @@ BEGIN
       CHECK (op IN ('retain','recall','recall_archive','reflect','forget','reconsolidate','demote','share','search','adopt','edit','dedup','conflict','resolve_conflict','stale','call'));
   END IF;
 END $$;
+
+-- ── Reporting + moderation (UGC; Microsoft Store / WinGet review, Dec 2026) ────────────
+-- Any signed-in user can REPORT a shared brain or note that is not theirs; a moderator
+-- (role "moderator") or an admin works the queue and DISABLES (hidden from everyone except
+-- the content's owner, admins and moderators), REMOVES (hidden from everyone except admins
+-- and moderators) or DISMISSES. Every step is written to moderation_audit.
+--   * brain_moderation: one row per moderated brain. Every access check (canRead/canWrite,
+--     OAuth, ACL tokens, lists, the public presentation links) honours it.
+--   * notes.moderation_status: the same for one note. A disabled note's chunk memories are
+--     soft-invalidated and its graph node tombstoned (exactly like a delete), so recall,
+--     search and the graph never return it; the owner still sees the note itself.
+CREATE TABLE IF NOT EXISTS public.brain_moderation (
+  namespace    text        PRIMARY KEY,
+  status       text        NOT NULL CHECK (status IN ('disabled','removed')),
+  reason       text        NOT NULL DEFAULT '',
+  moderated_by text        NOT NULL DEFAULT '',
+  moderated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.notes ADD COLUMN IF NOT EXISTS moderation_status text;
+ALTER TABLE public.notes ADD COLUMN IF NOT EXISTS moderated_at timestamptz;
+ALTER TABLE public.notes ADD COLUMN IF NOT EXISTS moderated_by text;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.notes'::regclass AND conname = 'notes_moderation_chk') THEN
+    ALTER TABLE public.notes ADD CONSTRAINT notes_moderation_chk CHECK (moderation_status IS NULL OR moderation_status IN ('disabled','removed'));
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS notes_moderated ON public.notes (namespace) WHERE moderation_status IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS public.content_reports (
+  id               uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  target_kind      text        NOT NULL CHECK (target_kind IN ('brain','note')),
+  target_id        text        NOT NULL,                       -- the brain namespace, or the note id
+  namespace        text        NOT NULL,
+  reporter_user_id text        NOT NULL,
+  reason           text        NOT NULL CHECK (reason IN ('spam','harassment','hate','sexual','violence','illegal','copyright','privacy','other')),
+  details          text        NOT NULL DEFAULT '',
+  status           text        NOT NULL DEFAULT 'open' CHECK (status IN ('open','disabled','removed','dismissed')),
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  resolved_at      timestamptz,
+  resolved_by      text,
+  resolution_note  text        NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS content_reports_status ON public.content_reports (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS content_reports_target ON public.content_reports (target_kind, target_id);
+CREATE INDEX IF NOT EXISTS content_reports_reporter ON public.content_reports (reporter_user_id, created_at DESC);
+-- One OPEN report per reporter per target (a repeat is the same report).
+CREATE UNIQUE INDEX IF NOT EXISTS content_reports_one_open ON public.content_reports (reporter_user_id, target_kind, target_id) WHERE status = 'open';
+
+CREATE TABLE IF NOT EXISTS public.moderation_audit (
+  id          bigserial   PRIMARY KEY,
+  at          timestamptz NOT NULL DEFAULT now(),
+  actor       text        NOT NULL,                            -- user id
+  action      text        NOT NULL CHECK (action IN ('report','disable','remove','dismiss','restore')),
+  target_kind text        NOT NULL,
+  target_id   text        NOT NULL,
+  namespace   text        NOT NULL,
+  report_id   uuid,
+  note        text        NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS moderation_audit_at ON public.moderation_audit (at DESC);
+CREATE INDEX IF NOT EXISTS moderation_audit_target ON public.moderation_audit (target_kind, target_id, at DESC);

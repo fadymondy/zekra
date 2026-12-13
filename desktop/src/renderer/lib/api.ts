@@ -44,6 +44,8 @@ export type Brain = {
 export type Note = {
   id: string;
   namespace: string;
+  /** The author; absent on servers that predate it. A note that is not mine can be reported. */
+  ownerUserId?: string;
   title: string;
   /** One-line summary under the title. Absent on servers that predate it
    *  (they also ignore it on write), so always read it as `?? ""`. */

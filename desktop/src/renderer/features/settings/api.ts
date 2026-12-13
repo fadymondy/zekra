@@ -30,7 +30,7 @@ export const MCP_URL = "https://mcp.zekra.dev";
 /** Marketing-site legal pages, per locale (mobile app/(account)/legal/[doc].tsx). */
 export const SITE = "https://zekra.dev";
 export const SUPPORT_EMAIL = "info@3x1.io";
-export function legalUrl(doc: "privacy" | "terms" | "support", locale: string): string {
+export function legalUrl(doc: "privacy" | "terms" | "reporting" | "support", locale: string): string {
   const path = doc === "support" ? "/support" : `/legal/${doc}`;
   return `${SITE}/${isLocale(locale) ? locale : "en"}${path}`;
 }

@@ -388,15 +388,15 @@ export function Workspace({ token, brain, initialNoteId, list: listFilter = "all
   const onRowMenu = useCallback(
     (n: Note, e: ReactMouseEvent) => {
       e.preventDefault();
-      void showMenu(noteMenuItems(latest(n), t, { canWrite: brain.canWrite }), e).then((id) => runMenu(n, id));
+      void showMenu(noteMenuItems(latest(n), t, { canWrite: brain.canWrite, canReport: actions.canReport(latest(n)) }), e).then((id) => runMenu(n, id));
     },
-    [latest, t, brain.canWrite, runMenu],
+    [latest, t, brain.canWrite, runMenu, actions],
   );
   const onEditorMenu = useCallback(
     (n: Note, anchor: Element) => {
-      void showMenu(noteMenuItems(latest(n), t, { canWrite: brain.canWrite, showOpen: false }), anchor).then((id) => runMenu(n, id));
+      void showMenu(noteMenuItems(latest(n), t, { canWrite: brain.canWrite, showOpen: false, canReport: actions.canReport(latest(n)) }), anchor).then((id) => runMenu(n, id));
     },
-    [latest, t, brain.canWrite, runMenu],
+    [latest, t, brain.canWrite, runMenu, actions],
   );
 
   // The focused editor's note, for the app menu's Note ▸ … commands.

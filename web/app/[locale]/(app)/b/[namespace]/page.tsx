@@ -38,6 +38,8 @@ import {
 
 import { ActivityRow } from "@/components/activity/activity-row"
 import { BrainDescription, BrainMicro, BrainTitle } from "@/components/brains/brain-header"
+import { ModerationBanner } from "@/components/moderation/banner"
+import { ReportBrainButton } from "@/components/moderation/report-dialog"
 import { type FocusRequest } from "@/components/graph/graph-view"
 import { NasaqBrainGraph } from "@/components/graph/nasaq-brain-graph"
 import { CardList, RowList, SectionHeader } from "@/components/page"
@@ -47,6 +49,7 @@ import { useBrainActivity, useGraph, useSecretCount } from "@/lib/brains"
 import { useTranslations } from "@/lib/i18n"
 import { notesApi, useNotes } from "@/lib/notes"
 import { useBrain } from "@/lib/queries"
+import { useMyBrainRole } from "@/lib/moderation"
 import { useDocumentTitle } from "@/lib/title"
 
 const DAYS = 14
@@ -201,6 +204,7 @@ export default function BrainOverviewPage() {
   const ns = decodeURIComponent(useParams<{ namespace: string }>().namespace)
   useDocumentTitle(`${t("overview.micro")} · ${ns}`)
   const base = `/${locale}/b/${encodeURIComponent(ns)}`
+  const { role, moderation } = useMyBrainRole(ns)
 
   const detail = useBrain(ns)
   const graph = useGraph(ns)
@@ -257,12 +261,16 @@ export default function BrainOverviewPage() {
         title={<BrainTitle ns={ns} />}
         description={<BrainDescription ns={ns} />}
         action={
-          <Button variant="primary" nativeButton={false} render={<Link href={`${base}/search`} />}>
-            <SearchIcon />
-            {t("overview.ask.search")}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {role && role !== "owner" && role !== "admin" ? <ReportBrainButton namespace={ns} /> : null}
+            <Button variant="primary" nativeButton={false} render={<Link href={`${base}/search`} />}>
+              <SearchIcon />
+              {t("overview.ask.search")}
+            </Button>
+          </div>
         }
       />
+      {moderation ? <ModerationBanner kind="brain" status={moderation} /> : null}
 
       <div className="flex flex-col gap-4 p-4 md:p-6">
         {detail.error ? <ErrorState error={detail.error} /> : null}

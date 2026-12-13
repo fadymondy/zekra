@@ -11,10 +11,11 @@ import { canDelete, filterSort, formatAgo, formatCount, SORTS, type BrainListIte
 
 import { BrainAvatar } from "../components/brain-avatar";
 import { IconButton } from "../components/chrome";
-import type { BrainAction } from "../features/brains/brain-card";
+import { canReportBrain, type BrainAction } from "../features/brains/brain-card";
 import { DeleteBrainDialog } from "../features/brains/brain-dialogs";
 import { exportBrain, useBrainList, useBrainStats } from "../features/brains/brains-data";
 import { ReadingTheme } from "../features/editor/reading-theme";
+import { ReportDialog, type ReportTarget } from "../features/notes/report-dialog";
 import { useI18n, type TKey } from "../lib/i18n";
 import { SEP, showMenu } from "../lib/native-menu";
 import { useRunCommand } from "../shell/commands";
@@ -53,6 +54,7 @@ export function BrainsRoute() {
   });
   const [deleting, setDeleting] = useState<BrainListItem | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [reporting, setReporting] = useState<ReportTarget | null>(null);
 
   // New Brain is its own window (the shell's "new-brain" handler).
   const run = useRunCommand();
@@ -87,6 +89,9 @@ export function BrainsRoute() {
           });
         return;
       }
+      case "report":
+        setReporting({ kind: "brain", id: brain.namespace });
+        return;
       case "delete":
         setDeleting(brain);
         return;
@@ -104,6 +109,7 @@ export function BrainsRoute() {
         { id: "vault", label: t("brains.menu.vault") },
         SEP,
         { id: "export", label: `${t("brains.menu.export")}…` },
+        ...(canReportBrain(brain.role) ? [SEP, { id: "report", label: `${t("mod.report")}…` }] : []),
         ...(canDelete(brain.role) ? [SEP, { id: "delete", label: `${t("brains.menu.delete")}…` }] : []),
       ],
       e,
@@ -241,6 +247,7 @@ export function BrainsRoute() {
         </div>
       </div>
 
+      <ReportDialog target={reporting} token={token} onOpenChange={(o) => !o && setReporting(null)} />
       <DeleteBrainDialog
         brain={deleting}
         onOpenChange={(o) => {

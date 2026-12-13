@@ -1,7 +1,7 @@
 import {
   ActivityIcon, AppWindowIcon, BellIcon, BrainIcon, ChartColumnIcon, CircleHelpIcon, DatabaseIcon, DownloadIcon,
   HouseIcon, ImageIcon, KeyRoundIcon, LayoutGridIcon, LinkIcon, LockIcon, NetworkIcon, PlugIcon, PresentationIcon, StickyNoteIcon,
-  RocketIcon, SearchIcon, ShieldCheckIcon, TypeIcon, UserIcon, UsersIcon, TrashIcon, SettingsIcon,
+  RocketIcon, SearchIcon, ShieldCheckIcon, ShieldAlertIcon, TypeIcon, UserIcon, UsersIcon, TrashIcon, SettingsIcon,
 } from "lucide-react"
 
 import type { NavGroup } from "@/components/shell/app-shell"
@@ -50,6 +50,7 @@ export const ACCOUNT_NAV: NavGroup[] = [
       { href: "/account/notifications", label: "nav.notifications", icon: BellIcon },
       { href: "/account/reading", label: "nav.reading", icon: TypeIcon },
       { href: "/account/export", label: "nav.export", icon: DownloadIcon },
+      { href: "/account/moderation", label: "moderation.mine.title", icon: ShieldAlertIcon },
       { href: "/account/delete", label: "nav.deleteAccount", icon: TrashIcon },
     ],
   },
@@ -63,6 +64,7 @@ export const ADMIN_NAV: NavGroup[] = [
       { href: "/admin/brains", label: "nav.allBrains", icon: DatabaseIcon },
       { href: "/admin/presentations", label: "nav.allPresentations", icon: PresentationIcon },
       { href: "/admin/tokens", label: "nav.tokens", icon: KeyRoundIcon },
+      { href: "/moderation", label: "moderation.nav", icon: ShieldAlertIcon },
       { href: "/admin/search", label: "nav.globalSearch", icon: SearchIcon },
       { href: "/admin/activity", label: "nav.systemActivity", icon: ChartColumnIcon },
     ],
@@ -71,5 +73,11 @@ export const ADMIN_NAV: NavGroup[] = [
     label: "nav.system",
     items: [{ href: "/admin/settings", label: "nav.settings", icon: SettingsIcon }],
   },
+  { label: "nav.you", items: [{ href: "/brains", label: "nav.backToBrains", icon: BrainIcon, exact: true }] },
+]
+
+/** The moderators' own area: the queue, and back to the brains. Admins reach it from their menu too. */
+export const MODERATION_NAV: NavGroup[] = [
+  { items: [{ href: "/moderation", label: "moderation.nav", icon: ShieldAlertIcon, exact: true }] },
   { label: "nav.you", items: [{ href: "/brains", label: "nav.backToBrains", icon: BrainIcon, exact: true }] },
 ]

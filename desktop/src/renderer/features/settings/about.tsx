@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Download, ExternalLink, FileText, LifeBuoy, Mail, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
+import { Download, ExternalLink, FileText, Flag, LifeBuoy, Mail, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -114,6 +114,7 @@ export function AboutSettings() {
       <Group title={t("settings.legal")}>
         <LinkRow icon={ShieldCheck} label={t("legal.privacy")} onClick={() => open(legalUrl("privacy", locale))} />
         <LinkRow icon={FileText} label={t("legal.terms")} onClick={() => open(legalUrl("terms", locale))} />
+        <LinkRow icon={Flag} label={t("legal.reporting")} onClick={() => open(legalUrl("reporting", locale))} />
         <LinkRow icon={LifeBuoy} label={t("legal.support")} onClick={() => open(legalUrl("support", locale))} />
         <LinkRow icon={Mail} label={SUPPORT_EMAIL} mono onClick={() => open(`mailto:${SUPPORT_EMAIL}`)} />
         <LinkRow icon={ExternalLink} label={t("settings.openConsole")} onClick={() => open(settings.apiBaseUrl)} />

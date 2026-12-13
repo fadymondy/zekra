@@ -325,6 +325,17 @@ func (s *Store) resolve(ctx context.Context, token, host string) (*resolved, err
 	if r.doc.Status == "archived" {
 		return nil, ErrLinkUnavailable
 	}
+	// A moderated brain's links stop opening (moderation.go: brain_moderation). Revoking nothing: a restore re-opens them.
+	var hasMod bool
+	if err := d.QueryRowContext(ctx, `SELECT to_regclass('public.brain_moderation') IS NOT NULL`).Scan(&hasMod); err != nil {
+		return nil, err
+	}
+	if hasMod {
+		var moderated bool
+		if err := d.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM public.brain_moderation WHERE namespace = $1)`, r.doc.Namespace).Scan(&moderated); err != nil || moderated {
+			return nil, ErrLinkUnavailable
+		}
+	}
 	if host = CleanRequestHost(host); !IsBuiltinHost(host) {
 		if ns, ok := s.VerifiedHostNamespace(ctx, host); !ok || ns != r.doc.Namespace {
 			return nil, ErrLinkUnavailable

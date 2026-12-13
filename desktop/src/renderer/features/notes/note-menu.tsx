@@ -34,6 +34,7 @@ export type NoteMenuAction =
   | { kind: "versions" }
   | { kind: "copy" }
   | { kind: "export"; format: ExportFormat }
+  | { kind: "report" }
   | { kind: "delete" };
 
 const FORMAT_LABELS: Record<ExportFormat, Parameters<TFn>[0]> = {
@@ -45,8 +46,10 @@ const FORMAT_LABELS: Record<ExportFormat, Parameters<TFn>[0]> = {
   txt: "notes.x.fmt.txt",
 };
 
-export function noteMenuItems(note: Note, t: TFn, { canWrite, showOpen = true, canOpenWindow = true }: {
+export function noteMenuItems(note: Note, t: TFn, { canWrite, showOpen = true, canOpenWindow = true, canReport = false }: {
   canWrite: boolean;
+  /** A note that is not mine: it can be reported (UGC moderation). */
+  canReport?: boolean;
   /** The open actions make no sense for the note already in the editor. */
   showOpen?: boolean;
   canOpenWindow?: boolean;
@@ -81,6 +84,7 @@ export function noteMenuItems(note: Note, t: TFn, { canWrite, showOpen = true, c
     label: t("notes.x.export"),
     submenu: EXPORT_FORMATS.map((f) => ({ id: `export:${f}`, label: t(FORMAT_LABELS[f]) })),
   });
+  if (canReport) items.push(SEP, { id: "report", label: `${t("mod.report")}…` });
   if (canWrite) items.push(SEP, { id: "delete", label: `${t("notes.x.delete")}…` });
   return items;
 }
@@ -100,6 +104,7 @@ export function noteMenuAction(id: string): NoteMenuAction | null {
     case "appearance-picker":
     case "versions":
     case "copy":
+    case "report":
     case "delete":
       return { kind: id } as NoteMenuAction;
     default:

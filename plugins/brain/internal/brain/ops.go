@@ -90,6 +90,9 @@ func (s *Store) CanRead(ctx context.Context, agentID, ns string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if s.brainModeration(ctx, ns) != "" {
+		return false, nil // a moderated brain is closed to every token (moderation.go)
+	}
 	return s.hasGrant(ctx, db, agentID, ns, "can_read")
 }
 
@@ -97,6 +100,9 @@ func (s *Store) CanWrite(ctx context.Context, agentID, ns string) (bool, error) 
 	db, err := s.db(ctx)
 	if err != nil {
 		return false, err
+	}
+	if s.brainModeration(ctx, ns) != "" {
+		return false, nil
 	}
 	return s.hasGrant(ctx, db, agentID, ns, "can_write")
 }

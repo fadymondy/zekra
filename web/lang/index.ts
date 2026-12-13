@@ -49,6 +49,8 @@ import notificationsEn from "./notifications.en.json"
 import notificationsAr from "./notifications.ar.json"
 import mediaEn from "./media.en.json"
 import mediaAr from "./media.ar.json"
+import moderationEn from "./moderation.en.json"
+import moderationAr from "./moderation.ar.json"
 
 type Dict = Record<string, string>
 export const EN: Dict = {
@@ -59,6 +61,7 @@ export const EN: Dict = {
   ...presentationsEn,
   ...notificationsEn,
   ...mediaEn,
+  ...moderationEn,
   ...commonEn,
   ...shellEn,
   ...authEn,
@@ -84,6 +87,7 @@ export const AR: Dict = {
   ...presentationsAr,
   ...notificationsAr,
   ...mediaAr,
+  ...moderationAr,
   ...commonAr,
   ...shellAr,
   ...authAr,
@@ -133,6 +137,7 @@ export const LOADERS: Record<string, () => Promise<Dict>> = {
         import("./presentations.es.json"),
         import("./notifications.es.json"),
         import("./media.es.json"),
+        import("./moderation.es.json"),
       ]),
     ),
   "fr": async () =>
@@ -161,6 +166,7 @@ export const LOADERS: Record<string, () => Promise<Dict>> = {
         import("./presentations.fr.json"),
         import("./notifications.fr.json"),
         import("./media.fr.json"),
+        import("./moderation.fr.json"),
       ]),
     ),
   "de": async () =>
@@ -189,6 +195,7 @@ export const LOADERS: Record<string, () => Promise<Dict>> = {
         import("./presentations.de.json"),
         import("./notifications.de.json"),
         import("./media.de.json"),
+        import("./moderation.de.json"),
       ]),
     ),
   "pt-BR": async () =>
@@ -217,6 +224,7 @@ export const LOADERS: Record<string, () => Promise<Dict>> = {
         import("./presentations.pt-BR.json"),
         import("./notifications.pt-BR.json"),
         import("./media.pt-BR.json"),
+        import("./moderation.pt-BR.json"),
       ]),
     ),
   "it": async () =>
@@ -245,6 +253,7 @@ export const LOADERS: Record<string, () => Promise<Dict>> = {
         import("./presentations.it.json"),
         import("./notifications.it.json"),
         import("./media.it.json"),
+        import("./moderation.it.json"),
       ]),
     ),
   "ru": async () =>
@@ -273,6 +282,7 @@ export const LOADERS: Record<string, () => Promise<Dict>> = {
         import("./presentations.ru.json"),
         import("./notifications.ru.json"),
         import("./media.ru.json"),
+        import("./moderation.ru.json"),
       ]),
     ),
   "tr": async () =>
@@ -301,6 +311,7 @@ export const LOADERS: Record<string, () => Promise<Dict>> = {
         import("./presentations.tr.json"),
         import("./notifications.tr.json"),
         import("./media.tr.json"),
+        import("./moderation.tr.json"),
       ]),
     ),
   "zh-Hans": async () =>
@@ -329,6 +340,7 @@ export const LOADERS: Record<string, () => Promise<Dict>> = {
         import("./presentations.zh-Hans.json"),
         import("./notifications.zh-Hans.json"),
         import("./media.zh-Hans.json"),
+        import("./moderation.zh-Hans.json"),
       ]),
     ),
   "ja": async () =>
@@ -357,6 +369,7 @@ export const LOADERS: Record<string, () => Promise<Dict>> = {
         import("./presentations.ja.json"),
         import("./notifications.ja.json"),
         import("./media.ja.json"),
+        import("./moderation.ja.json"),
       ]),
     ),
   "ko": async () =>
@@ -385,6 +398,7 @@ export const LOADERS: Record<string, () => Promise<Dict>> = {
         import("./presentations.ko.json"),
         import("./notifications.ko.json"),
         import("./media.ko.json"),
+        import("./moderation.ko.json"),
       ]),
     ),
   "hi": async () =>
@@ -413,6 +427,7 @@ export const LOADERS: Record<string, () => Promise<Dict>> = {
         import("./presentations.hi.json"),
         import("./notifications.hi.json"),
         import("./media.hi.json"),
+        import("./moderation.hi.json"),
       ]),
     ),
   "id": async () =>
@@ -441,6 +456,7 @@ export const LOADERS: Record<string, () => Promise<Dict>> = {
         import("./presentations.id.json"),
         import("./notifications.id.json"),
         import("./media.id.json"),
+        import("./moderation.id.json"),
       ]),
     ),
   "nl": async () =>
@@ -469,6 +485,7 @@ export const LOADERS: Record<string, () => Promise<Dict>> = {
         import("./presentations.nl.json"),
         import("./notifications.nl.json"),
         import("./media.nl.json"),
+        import("./moderation.nl.json"),
       ]),
     ),
   "pl": async () =>
@@ -497,6 +514,7 @@ export const LOADERS: Record<string, () => Promise<Dict>> = {
         import("./presentations.pl.json"),
         import("./notifications.pl.json"),
         import("./media.pl.json"),
+        import("./moderation.pl.json"),
       ]),
     ),
   "vi": async () =>
@@ -525,6 +543,7 @@ export const LOADERS: Record<string, () => Promise<Dict>> = {
         import("./presentations.vi.json"),
         import("./notifications.vi.json"),
         import("./media.vi.json"),
+        import("./moderation.vi.json"),
       ]),
     ),
   "uk": async () =>
@@ -553,6 +572,7 @@ export const LOADERS: Record<string, () => Promise<Dict>> = {
         import("./presentations.uk.json"),
         import("./notifications.uk.json"),
         import("./media.uk.json"),
+        import("./moderation.uk.json"),
       ]),
     ),
 }

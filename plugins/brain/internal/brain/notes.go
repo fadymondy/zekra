@@ -66,23 +66,25 @@ type Note struct {
 	Category    string   `json:"category"`
 	// Appearance overrides (MH-308). Empty means "derive from Category",
 	// which is how every note behaved before these existed.
-	Icon           string     `json:"icon,omitempty"`
-	Color          string     `json:"color,omitempty"`
-	EntityID       string     `json:"entityId,omitempty"`
-	Pinned         bool       `json:"pinned"`
-	Archived       bool       `json:"archived"`
-	Source         string     `json:"source"`
-	Version        int        `json:"version"`
-	Chunks         int        `json:"chunks"`
-	Indexed        bool       `json:"indexed"`
-	IndexError     string     `json:"indexError,omitempty"`
-	CreatedAt      time.Time  `json:"createdAt"`
-	UpdatedAt      time.Time  `json:"updatedAt"`
-	DeletedAt      *time.Time `json:"deletedAt,omitempty"`
-	Deleted        bool       `json:"deleted"`
-	OriginRef      string     `json:"originRef,omitempty"` // adopted document key (notes_adopt.go)
-	chunkHashes    []string
-	indexedVersion int
+	Icon       string     `json:"icon,omitempty"`
+	Color      string     `json:"color,omitempty"`
+	EntityID   string     `json:"entityId,omitempty"`
+	Pinned     bool       `json:"pinned"`
+	Archived   bool       `json:"archived"`
+	Source     string     `json:"source"`
+	Version    int        `json:"version"`
+	Chunks     int        `json:"chunks"`
+	Indexed    bool       `json:"indexed"`
+	IndexError string     `json:"indexError,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
+	DeletedAt  *time.Time `json:"deletedAt,omitempty"`
+	Deleted    bool       `json:"deleted"`
+	OriginRef  string     `json:"originRef,omitempty"` // adopted document key (notes_adopt.go)
+	// ModerationStatus is "" | disabled | removed (moderation.go). Only people who may see a moderated note ever get it.
+	ModerationStatus string `json:"moderationStatus,omitempty"`
+	chunkHashes      []string
+	indexedVersion   int
 }
 
 // NoteVersion is one entry of a note's history.
@@ -264,7 +266,7 @@ func validateNote(title, body string) error {
 const noteCols = `id::text, namespace, COALESCE(owner_user_id,''), title, body, tags, pinned, archived,
 	source, version, chunk_hashes, indexed_version, COALESCE(index_error,''), created_at, updated_at, deleted_at,
 	category, COALESCE(entity_id::text,''), COALESCE(origin_ref,''), COALESCE(icon,''), COALESCE(color,''),
-	COALESCE(description,'')`
+	COALESCE(description,''), COALESCE(moderation_status,'')`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -274,7 +276,7 @@ func scanNote(row rowScanner) (*Note, error) {
 	var deleted sql.NullTime
 	if err := row.Scan(&n.ID, &n.Namespace, &n.OwnerUserID, &n.Title, &n.Body, &tags, &n.Pinned, &n.Archived,
 		&n.Source, &n.Version, &hashes, &n.indexedVersion, &n.IndexError, &n.CreatedAt, &n.UpdatedAt, &deleted,
-		&n.Category, &n.EntityID, &n.OriginRef, &n.Icon, &n.Color, &n.Description); err != nil {
+		&n.Category, &n.EntityID, &n.OriginRef, &n.Icon, &n.Color, &n.Description, &n.ModerationStatus); err != nil {
 		return nil, err
 	}
 	n.Tags = []string(tags)
@@ -751,6 +753,10 @@ type NoteQuery struct {
 	Archived   bool       // browse mode: include archived notes
 	Limit      int
 	Cursor     string
+	// Viewer / SeeModerated: whose eyes the page is for (moderation.go). A moderated note a viewer may not see is left out
+	// of a browse page and is a TOMBSTONE in a sync page, so a client deletes its copy.
+	Viewer       string
+	SeeModerated bool
 }
 
 // syncSafetyMargin is subtracted from the sync watermark (see ListNotes).
@@ -832,6 +838,9 @@ func (s *Store) ListNotes(ctx context.Context, q NoteQuery) (*NotePage, error) {
 		if !q.Archived {
 			where = append(where, "NOT archived")
 		}
+		if !q.SeeModerated { // a moderated note is its author's and the moderators' only (moderation.go)
+			where = append(where, "(moderation_status IS NULL OR (moderation_status = 'disabled' AND owner_user_id = "+arg(q.Viewer)+"))")
+		}
 	}
 	sort := normalizeNoteSort(q.Sort)
 	var order string
@@ -881,6 +890,12 @@ func (s *Store) ListNotes(ctx context.Context, q NoteQuery) (*NotePage, error) {
 		n, err := scanNote(rows)
 		if err != nil {
 			return nil, err
+		}
+		if !noteSeenBy(n, q.Viewer, q.SeeModerated) {
+			// sync: report it as deleted, so a client drops its copy (a browse page never selects it)
+			t := n.UpdatedAt
+			n.Deleted, n.DeletedAt = true, &t
+			n.Title, n.Description, n.Tags, n.ModerationStatus = "", "", []string{}, ""
 		}
 		if n.Deleted {
 			n.Body = ""
@@ -979,7 +994,7 @@ func (s *Store) NoteTags(ctx context.Context, ns string, archived bool) ([]TagCo
 		return out, err
 	}
 	q := `SELECT t, count(*) FROM notes, unnest(tags) AS t
-	      WHERE namespace=$1 AND deleted_at IS NULL`
+	      WHERE namespace=$1 AND deleted_at IS NULL AND moderation_status IS NULL`
 	if !archived {
 		q += ` AND NOT archived`
 	}
