@@ -1080,3 +1080,33 @@ CREATE TABLE IF NOT EXISTS public.moderation_audit (
 );
 CREATE INDEX IF NOT EXISTS moderation_audit_at ON public.moderation_audit (at DESC);
 CREATE INDEX IF NOT EXISTS moderation_audit_target ON public.moderation_audit (target_kind, target_id, at DESC);
+
+-- ── Learning layer: experiences and mental models (docs/learning.md) ─────────────────────────
+-- An experience is a memory (network='experience', metadata.type='experience', metadata.experience_kind
+-- = tool_failure | user_correction | task_failure | task_success | user_feedback); it needs no table of
+-- its own, only an index to list them by kind. A mental model is a standing answer built from the
+-- experiences in its scope; its TEXT is a memory (network='belief', source_ref='mental_model:<name>'),
+-- so recall returns it like any other memory. This table holds the definition and the refresh state.
+-- The idea (typed experiences consolidated into mental models) is Hindsight's (MIT); see docs/learning.md.
+CREATE INDEX IF NOT EXISTS memories_experience_kind
+  ON memories (namespace, (metadata->>'experience_kind'), valid_at DESC)
+  WHERE network = 'experience' AND invalid_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS public.mental_models (
+  id            uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  namespace     text        NOT NULL,
+  name          text        NOT NULL CHECK (name ~ '^[a-z0-9][a-z0-9_-]{0,63}$'),
+  question      text        NOT NULL DEFAULT '',
+  kinds         text[]      NOT NULL DEFAULT '{}',   -- experience kinds in scope; empty = all
+  subjects      text[]      NOT NULL DEFAULT '{}',   -- subjects in scope (case-insensitive); empty = all
+  memory_id     uuid,                                -- soft ref -> memories.id: the memory that holds the current text
+  content_hash  text,
+  content       text        NOT NULL DEFAULT '',     -- the current text (the memory is the copy recall finds)
+  version       int         NOT NULL DEFAULT 0,
+  source_count  int         NOT NULL DEFAULT 0,      -- experiences the current text was built from
+  engine        text        NOT NULL DEFAULT '',     -- extractive | the reflector's name
+  created_by    text,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  refreshed_at  timestamptz,
+  UNIQUE (namespace, name)
+);

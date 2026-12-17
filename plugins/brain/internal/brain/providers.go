@@ -83,6 +83,7 @@ const (
 	keyEmbedder = "brain.embedder"
 	keyReranker = "brain.reranker"
 	keyEngine   = "brain.engine"
+	keyReflector = "brain.reflector"
 )
 
 // RegisterEmbedder/Reranker/Engine are called by driver plugins to publish their
@@ -91,6 +92,9 @@ const (
 func RegisterEmbedder(k *togo.Kernel, e Embedder) { k.Set(keyEmbedder, e) }
 func RegisterReranker(k *togo.Kernel, r Reranker) { k.Set(keyReranker, r) }
 func RegisterEngine(k *togo.Kernel, e Engine)     { k.Set(keyEngine, e) }
+
+// RegisterReflector publishes a language-model Reflector (see learning.go). Optional.
+func RegisterReflector(k *togo.Kernel, r Reflector) { k.Set(keyReflector, r) }
 
 // RegisterMediaReader publishes the media → text driver (brain-ocr).
 func RegisterMediaReader(k *togo.Kernel, m MediaReader) { k.Set(keyMediaReader, m) }

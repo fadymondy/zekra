@@ -161,6 +161,7 @@ func (f *fix) clean() {
 		`DELETE FROM brain_members WHERE namespace LIKE $1`,
 		`DELETE FROM brain_profiles WHERE namespace LIKE $1`,
 		`DELETE FROM namespace_grants WHERE namespace LIKE $1`,
+		`DELETE FROM mental_models WHERE namespace LIKE $1`,
 		`DELETE FROM memory_gaps WHERE namespace LIKE $1`,
 		`DELETE FROM memory_conflicts WHERE namespace LIKE $1`,
 		`DELETE FROM memory_derivations WHERE namespace LIKE $1`,

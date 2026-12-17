@@ -41,6 +41,9 @@ var toolAccess = map[string]Access{
 	"note_get": AccessRead, "note_search": AccessRead, "note_list": AccessRead, "note_delete": AccessWrite,
 	"notes_adopt":  AccessWrite,
 	"media_retain": AccessWrite, "media_get": AccessRead, "media_list": AccessRead,
+	"experience_retain": AccessWrite, "experience_list": AccessRead,
+	"mental_model_define": AccessWrite, "mental_model_get": AccessRead,
+	"mental_model_reflect": AccessWrite, "mental_model_delete": AccessWrite,
 }
 
 // ToolAccess returns a tool's access class (admin for an unknown tool: fail closed).
@@ -53,11 +56,12 @@ func ToolAccess(name string) Access {
 
 // Tools returns every tool definition (memory + graph + ACL + notes).
 func Tools() []map[string]any {
-	defs := make([]map[string]any, 0, len(toolDefs)+len(noteToolDefs)+len(graphToolDefs)+len(mediaToolDefs))
+	defs := make([]map[string]any, 0, len(toolDefs)+len(noteToolDefs)+len(graphToolDefs)+len(mediaToolDefs)+len(learningToolDefs))
 	defs = append(defs, toolDefs...)
 	defs = append(defs, noteToolDefs...)
 	defs = append(defs, graphToolDefs...)
 	defs = append(defs, mediaToolDefs...)
+	defs = append(defs, learningToolDefs...)
 
 	// Codex's `writes` approval mode relies on the standard MCP annotation to
 	// distinguish read-only tools from mutations. Copy each definition before
@@ -146,6 +150,27 @@ func Call(ctx context.Context, b Backend, name string, args map[string]any) (Res
 			"minImportance":      args["min_importance"],
 			"includeStale":       args["include_stale"],
 		})
+	case "experience_retain":
+		post("/api/brain/experiences", map[string]any{
+			"namespace": args["namespace"], "kind": args["kind"], "subject": args["subject"],
+			"summary": args["summary"], "lesson": args["lesson"], "outcome": args["outcome"],
+			"evidence": args["evidence"], "session": args["session"], "ref": args["ref"],
+		})
+	case "experience_list":
+		get("/api/brain/experiences", nonEmpty(url.Values{"namespace": {str(args["namespace"])},
+			"kind": {csv(args["kinds"])}, "subject": {csv(args["subjects"])},
+			"since": {str(args["since"])}, "limit": {str(args["limit"])}}))
+	case "mental_model_define":
+		post("/api/brain/mental-models", map[string]any{
+			"namespace": args["namespace"], "name": args["name"], "question": args["question"],
+			"kinds": args["kinds"], "subjects": args["subjects"],
+		})
+	case "mental_model_get":
+		get("/api/brain/mental-models", nonEmpty(url.Values{"namespace": {str(args["namespace"])}, "name": {str(args["name"])}}))
+	case "mental_model_reflect":
+		post("/api/brain/mental-models/reflect", map[string]any{"namespace": args["namespace"], "name": args["name"]})
+	case "mental_model_delete":
+		post("/api/brain/mental-models/delete", map[string]any{"namespace": args["namespace"], "name": args["name"]})
 	case "memory_get":
 		get("/api/brain/memory", url.Values{"namespace": {str(args["namespace"])}, "id": {str(args["id"])}})
 	case "memory_provenance":
