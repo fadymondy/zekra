@@ -204,6 +204,13 @@ type MemoryInput struct {
 	// invalidated or superseded, this memory reads as stale_source (derivations.go).
 	DerivedFrom []string
 	DerivedVia  string // retain (default) | chat | summary | consolidation
+
+	// Set only by the knowledge bank's own indexing (knowledge.go). They are
+	// unexported, so no JSON body can set them: fromBank lets a write use the reserved
+	// kb: source_ref and the bank's source kind, and authority is the document's rank
+	// (authorityRank) for the conflict preference. The text stays exactly as cut.
+	fromBank  bool
+	authority int
 }
 
 // UnmarshalJSON accepts BOTH camelCase and snake_case keys. The struct has no
@@ -266,6 +273,9 @@ type RetainResult struct {
 // and when the write retires a memory (update / invalidate) whatever was derived
 // from that memory is marked stale.
 func (s *Store) Retain(ctx context.Context, in MemoryInput) (*RetainResult, error) {
+	if err := reservedForBank(in); err != nil {
+		return nil, err
+	}
 	res, err := s.retain(ctx, in)
 	if err != nil || res == nil {
 		return res, err
@@ -316,13 +326,18 @@ func (s *Store) retain(ctx context.Context, in MemoryInput) (*RetainResult, erro
 	// only the redacted `[secret:<name>]` reference. This runs BEFORE embedding so a
 	// raw secret never enters the vector index or a recall response. Best-effort —
 	// on any vault error the original content is kept unchanged (nothing dropped).
-	if red, names := s.captureSecrets(ctx, in.Namespace, in.Content, in.SourceRef, in.OwnerAgentID); len(names) > 0 {
-		in.Content = red
-		if in.Metadata == nil {
-			in.Metadata = map[string]any{}
+	//
+	// A knowledge-bank chunk skips this: the whole document was cleaned once before it
+	// was cut (IngestDocument), and a chunk must stay exactly the text that was cut.
+	if !in.fromBank {
+		if red, names := s.captureSecrets(ctx, in.Namespace, in.Content, in.SourceRef, in.OwnerAgentID); len(names) > 0 {
+			in.Content = red
+			if in.Metadata == nil {
+				in.Metadata = map[string]any{}
+			}
+			in.Metadata["hasSecrets"] = true
+			in.Metadata["secrets"] = names
 		}
-		in.Metadata["hasSecrets"] = true
-		in.Metadata["secrets"] = names
 	}
 	// Every memory is a note (notes_adopt.go). A write that is not itself a note
 	// chunk goes through notes: a ref belonging to an adopted document is routed
@@ -374,10 +389,18 @@ func (s *Store) retain(ctx context.Context, in MemoryInput) (*RetainResult, erro
 		}
 	} else {
 		neigh := s.nearNeighbors(ctx, db, in.Namespace, vec, conflictTopK)
+		s.fillNeighborAuthority(ctx, db, in.Namespace, neigh)
 		if len(neigh) > 0 {
 			top = &neigh[0]
 		}
 		decision, relatedID = writeDecision(top, in.Content)
+		// A chunk of a knowledge-bank document is the source's own text: a plain write
+		// that looks like a newer version of it, or negates it, is kept beside it as a
+		// memory of its own (and a conflict is raised below), never allowed to
+		// supersede or retract it. Only re-ingesting the document changes a chunk.
+		if top != nil && top.Bank && (decision == "update" || decision == "invalidate") {
+			decision, relatedID = "add", ""
+		}
 		// Contradiction check against the top-k (conflicts.go). May turn an UPDATE
 		// into an ADD so another author's fact is not silently overwritten.
 		decision, relatedID, found = s.detectConflicts(ctx, neigh, in, decision, relatedID)
@@ -488,7 +511,8 @@ func (s *Store) retain(ctx context.Context, in MemoryInput) (*RetainResult, erro
 func (s *Store) nearNeighbors(ctx context.Context, db *sql.DB, ns, vec string, k int) []neighbor {
 	rows, err := db.QueryContext(ctx, `
 		SELECT id::text, content, 1 - (embedding <=> $1::vector) AS sim,
-		       COALESCE(owner_agent_id,''), COALESCE(source_kind,''), importance, valid_at
+		       COALESCE(owner_agent_id,''), COALESCE(source_kind,''), importance, valid_at,
+		       COALESCE(source_ref,'')
 		FROM memories
 		WHERE namespace = $2 AND invalid_at IS NULL AND tier = 'hot' AND embedding IS NOT NULL
 		ORDER BY embedding <=> $1::vector
@@ -500,7 +524,7 @@ func (s *Store) nearNeighbors(ctx context.Context, db *sql.DB, ns, vec string, k
 	var out []neighbor
 	for rows.Next() {
 		var n neighbor
-		if rows.Scan(&n.ID, &n.Content, &n.Sim, &n.Owner, &n.SourceKind, &n.Importance, &n.ValidAt) == nil {
+		if rows.Scan(&n.ID, &n.Content, &n.Sim, &n.Owner, &n.SourceKind, &n.Importance, &n.ValidAt, &n.Ref) == nil {
 			out = append(out, n)
 		}
 	}
@@ -593,6 +617,10 @@ type Recalled struct {
 	// StaleSource lists the retired sources behind a derived memory. Only set when
 	// the caller asked for stale results (includeStale).
 	StaleSource []StaleRef `json:"staleSource,omitempty"`
+	// Citation is where a knowledge-bank chunk came from: the document, the chunk
+	// number, character offsets and the exact quote (knowledge.go). Only set when the
+	// hit is a verified chunk of a live document.
+	Citation *Citation `json:"citation,omitempty"`
 }
 
 // Recall runs scoped dense retrieval on the hot tier, then reranks (when a
@@ -647,9 +675,14 @@ func (s *Store) Recall(ctx context.Context, q RecallQuery) ([]Recalled, error) {
 		}
 	}
 	// Rerank the head of the pool with the cross-encoder when available.
+	headN := 0
 	if rr := s.reranker(); rr != nil && len(pool) > 1 {
-		rerankHead(ctx, rr, q.Query, pool)
+		headN = rerankHead(ctx, rr, q.Query, pool)
 	}
+	// Knowledge banks (knowledge.go): chunks of a higher-authority document rank a
+	// little higher and win ties. Free for a pool without bank chunks.
+	docs := s.bankHits(ctx, db, q.Namespace, pool)
+	pool = applyAuthority(pool, docs, headN)
 	// Leave out (or flag) memories derived from a retired source, before the cut so
 	// the limit is still filled with fresh ones.
 	pool = s.applyStale(ctx, db, pool, q)
@@ -690,8 +723,10 @@ func (s *Store) Recall(ctx context.Context, q RecallQuery) ([]Recalled, error) {
 		// A miss: record it as a knowledge gap the operator can index later.
 		s.recordGap(ctx, db, q.Namespace, q.Query)
 	}
-	// Flag contradictions (and rank the less credible side lower) before caching:
+	// Cite the bank chunks that made the cut (entity expansion may have added some),
+	// then flag contradictions (and rank the less credible side lower) before caching:
 	// resolving a conflict bumps the epoch, so the cache never serves a stale flag.
+	pool = s.attachCitations(ctx, db, q.Namespace, pool, docs)
 	pool = s.attachConflicts(ctx, db, pool)
 	// Populate L1 for subsequent identical recalls (best-effort; TTL-bounded).
 	s.putCachedRecall(ckey, pool)
@@ -941,11 +976,14 @@ func rerankBudget() time.Duration {
 // more than rerankGov says the cross-encoder can finish inside the budget. The
 // head is RRF-ordered already, so it holds the likeliest answers; the tail keeps
 // its RRF order after the reranked head. On a timeout, an error, or a reranker
-// too slow to use, the pool is left exactly as it was.
-func rerankHead(ctx context.Context, rr Reranker, query string, pool []Recalled) {
+// too slow to use, the pool is left exactly as it was. It returns how many leading
+// hits carry a reranker score (0 = none): their scores are on another scale than
+// the tail's, so a caller adjusting scores (applyAuthority) treats the two parts
+// separately.
+func rerankHead(ctx context.Context, rr Reranker, query string, pool []Recalled) int {
 	budget := rerankBudget()
 	if budget == 0 || len(pool) < 2 {
-		return
+		return 0
 	}
 	g := rerankGov
 	n, probe := g.plan(min(len(pool), rerankMaxDocs))
@@ -958,7 +996,7 @@ func rerankHead(ctx context.Context, rr Reranker, query string, pool []Recalled)
 		}()
 	}
 	if n < 2 {
-		return
+		return 0
 	}
 	head := pool[:n]
 	docs := make([]string, len(head))
@@ -967,10 +1005,11 @@ func rerankHead(ctx context.Context, rr Reranker, query string, pool []Recalled)
 	}
 	scores, ok := g.timedRerank(ctx, rr, query, docs, budget)
 	if !ok {
-		return
+		return 0
 	}
 	for i := range head {
 		head[i].Score = scores[i]
 	}
 	sortByScoreDesc(head)
+	return n
 }

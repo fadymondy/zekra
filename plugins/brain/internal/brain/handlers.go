@@ -208,6 +208,10 @@ func (s *Service) Retain(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.Store.Retain(r.Context(), in)
 	if err != nil {
+		if errors.Is(err, ErrInvalidInput) { // e.g. a plain write that claims the knowledge bank's source kind or kbdoc: ref
+			writeJSON(w, http.StatusBadRequest, apiErr("invalid_argument", err.Error()))
+			return
+		}
 		writeJSON(w, http.StatusServiceUnavailable, unavailable(err))
 		return
 	}

@@ -159,6 +159,39 @@ func TestToolTranslation(t *testing.T) {
 				return b.query.Get("op") == "call" && b.query.Get("tool") == "memory_recall" &&
 					b.query.Get("since") == "24h" && !b.query.Has("agent")
 			}},
+		// Knowledge banks: verbatim documents, citations, authority.
+		{"document_retain", map[string]any{"namespace": "a", "text": "T", "title": "Policy", "ref": "kb/policy.md",
+			"authority": "primary", "valid_at": "2026-01-02T03:04:05Z"}, "POST", "/api/brain/documents",
+			func(b *fakeBackend) bool {
+				return b.body["namespace"] == "a" && b.body["text"] == "T" && b.body["title"] == "Policy" &&
+					b.body["ref"] == "kb/policy.md" && b.body["authority"] == "primary" &&
+					b.body["validAt"] == "2026-01-02T03:04:05Z" && b.body["uri"] == nil && b.body["metadata"] == nil
+			}},
+		{"document_retain", map[string]any{"namespace": "a", "text": "T", "uri": "https://x/y", "metadata": map[string]any{"k": "v"}},
+			"POST", "/api/brain/documents",
+			func(b *fakeBackend) bool {
+				m, _ := b.body["metadata"].(map[string]any)
+				return b.body["uri"] == "https://x/y" && m["k"] == "v" && b.body["authority"] == nil && b.body["ref"] == nil
+			}},
+		{"document_get", map[string]any{"id": "d/1", "include_text": true}, "GET", "/api/brain/documents/d%2F1",
+			func(b *fakeBackend) bool { return b.query.Get("text") == "1" }},
+		{"document_get", map[string]any{"id": "d1"}, "GET", "/api/brain/documents/d1",
+			func(b *fakeBackend) bool { return !b.query.Has("text") }},
+		{"document_list", map[string]any{"namespace": "a", "authority": "primary", "query": "pol", "limit": float64(5), "cursor": "c"},
+			"GET", "/api/brain/documents",
+			func(b *fakeBackend) bool {
+				return b.query.Get("namespace") == "a" && b.query.Get("authority") == "primary" && b.query.Get("q") == "pol" &&
+					b.query.Get("limit") == "5" && b.query.Get("cursor") == "c"
+			}},
+		{"document_list", map[string]any{"namespace": "a"}, "GET", "/api/brain/documents",
+			func(b *fakeBackend) bool {
+				return b.query.Get("namespace") == "a" && !b.query.Has("authority") && !b.query.Has("q") && !b.query.Has("cursor")
+			}},
+		{"document_update", map[string]any{"id": "d1", "authority": "note", "title": "T"}, "PATCH", "/api/brain/documents/d1",
+			func(b *fakeBackend) bool {
+				return b.body["authority"] == "note" && b.body["title"] == "T" && b.body["uri"] == nil && b.body["metadata"] == nil
+			}},
+		{"document_delete", map[string]any{"id": "d1"}, "DELETE", "/api/brain/documents/d1", nil},
 	}
 	for _, c := range cases {
 		b := &fakeBackend{}
@@ -171,6 +204,49 @@ func TestToolTranslation(t *testing.T) {
 	}
 	if _, err := Call(context.Background(), &fakeBackend{}, "memory_recall_archive", nil); err != ErrUnknownTool {
 		t.Errorf("memory_recall_archive should be gone: %v", err)
+	}
+}
+
+// The knowledge-bank tools: reads are read-only, everything that changes a
+// document is a write, and recall's description tells agents about citations.
+func TestKnowledgeToolAccessAndDescriptions(t *testing.T) {
+	want := map[string]Access{
+		"document_retain": AccessWrite, "document_update": AccessWrite, "document_delete": AccessWrite,
+		"document_get": AccessRead, "document_list": AccessRead,
+	}
+	byName := map[string]map[string]any{}
+	for _, tl := range Tools() {
+		byName[tl["name"].(string)] = tl
+	}
+	for name, acc := range want {
+		if ToolAccess(name) != acc {
+			t.Errorf("%s access = %v, want %v", name, ToolAccess(name), acc)
+		}
+		tl, ok := byName[name]
+		if !ok {
+			t.Errorf("%s is not in Tools()", name)
+			continue
+		}
+		if ann, _ := tl["annotations"].(map[string]any); ann["readOnlyHint"] != (acc == AccessRead) {
+			t.Errorf("%s readOnlyHint = %v", name, ann["readOnlyHint"])
+		}
+	}
+	// document_retain says what authority means, and the primary rule.
+	d, _ := byName["document_retain"]["description"].(string)
+	for _, must := range []string{"VERBATIM", "authority", "primary", "ref"} {
+		if !strings.Contains(d, must) {
+			t.Errorf("document_retain description lacks %q", must)
+		}
+	}
+	// The authority argument lists exactly the three levels.
+	props := byName["document_retain"]["inputSchema"].(map[string]any)["properties"].(map[string]any)
+	enum, _ := props["authority"].(prop)["enum"].([]string)
+	if strings.Join(enum, ",") != "primary,secondary,note" {
+		t.Errorf("authority enum = %v", enum)
+	}
+	// memory_recall tells the agent that hits can carry a citation.
+	if r, _ := byName["memory_recall"]["description"].(string); !strings.Contains(r, "citation") {
+		t.Errorf("memory_recall description does not mention citations")
 	}
 }
 

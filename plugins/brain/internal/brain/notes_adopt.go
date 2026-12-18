@@ -327,8 +327,12 @@ func adoptedNoteShape(d adoptDoc) (title, category, source string, tags []string
 
 func adoptLockKey(ns string) string { return "zekra:notes-adopt:" + ns }
 
+// unadoptedWhere selects a namespace's live memories that are not note chunks yet.
+// Knowledge-bank chunks (knowledge.go) are never adopted: their document is the
+// bank's own record, with verbatim text, offsets and an authority, not a note.
 const unadoptedWhere = `namespace = $1 AND invalid_at IS NULL
-	AND COALESCE(source_kind,'') <> 'note' AND COALESCE(source_ref,'') NOT LIKE 'note:%'`
+	AND COALESCE(source_kind,'') <> 'note' AND COALESCE(source_ref,'') NOT LIKE 'note:%'
+	AND COALESCE(source_kind,'') <> '` + documentSourceKind + `'`
 
 // AdoptDocuments adopts every loose memory of a namespace into notes (see the
 // file comment). wait=false returns ErrAdoptBusy instead of waiting for a
@@ -409,6 +413,7 @@ func UnadoptedNamespaces(ctx context.Context, db *sql.DB) ([]string, error) {
 	rows, err := db.QueryContext(ctx, `
 		SELECT DISTINCT namespace FROM memories
 		WHERE invalid_at IS NULL AND COALESCE(source_kind,'') <> 'note' AND COALESCE(source_ref,'') NOT LIKE 'note:%'
+		  AND COALESCE(source_kind,'') <> '`+documentSourceKind+`'
 		ORDER BY 1`)
 	if err != nil {
 		return nil, err
@@ -706,9 +711,11 @@ func (s *Store) latestNoteMemory(ctx context.Context, db *sql.DB, ns, noteID, or
 	return id
 }
 
-// noteManaged: the write is not itself a note chunk, so it goes through notes.
+// noteManaged: the write is not itself a note chunk, so it goes through notes. A
+// knowledge-bank chunk is neither: it is kept exactly as cut (knowledge.go).
 func noteManaged(in MemoryInput) bool {
-	return in.SourceKind != "note" && !strings.HasPrefix(strings.TrimSpace(in.SourceRef), noteSourceRef)
+	return in.SourceKind != "note" && in.SourceKind != documentSourceKind &&
+		!strings.HasPrefix(strings.TrimSpace(in.SourceRef), noteSourceRef)
 }
 
 func retainAuthor(in MemoryInput) NoteAuthor {

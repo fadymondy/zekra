@@ -39,6 +39,7 @@ var purgeBrainTables = []string{
 	"entity_edges", "entities", "entity_types", "edge_types", "communities", "episodes",
 	"namespace_grants", "secrets", "datasources",
 	"notes",                        // note_versions cascade
+	"knowledge_documents",          // a bank's source texts (knowledge.go)
 	"brain_media", "presentations", // presentation_shares cascade
 	"presentation_domains", "note_github_sync", "brain_camera_pass",
 	"mcp_oauth_grant_namespaces", "brain_profiles", "brain_members",

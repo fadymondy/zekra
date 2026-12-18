@@ -142,12 +142,19 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) (SearchResult, error)
 	}
 	sortByScoreDesc(out)
 	// Rerank the head of the merged cross-brain pool with the cross-encoder.
+	headN := 0
 	if rr := s.reranker(); rr != nil {
-		rerankHead(ctx, rr, q.Query, out)
+		headN = rerankHead(ctx, rr, q.Query, out)
 	}
+	// Knowledge-bank chunks (knowledge.go): verified against their document, the
+	// document's authority orders the pool like it does in Recall, and each one is
+	// cited. A pool without bank chunks passes through untouched.
+	docs := s.bankHits(ctx, db, "", out)
+	out = applyAuthority(out, docs, headN)
 	if len(out) > q.Limit {
 		out = out[:q.Limit]
 	}
+	out = s.attachCitations(ctx, db, "", out, docs)
 	outcome := "hit"
 	if len(out) == 0 {
 		outcome = "empty"

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"time"
 )
@@ -197,6 +198,7 @@ func (s *Store) DeleteBrain(ctx context.Context, ns string) (int, error) {
 	_, _ = db.ExecContext(ctx, `DELETE FROM memory_conflicts WHERE namespace=$1`, ns)
 	_, _ = db.ExecContext(ctx, `DELETE FROM memory_derivations WHERE namespace=$1`, ns)
 	_, _ = db.ExecContext(ctx, `DELETE FROM memory_events WHERE namespace=$1`, ns)
+	_, _ = db.ExecContext(ctx, `DELETE FROM knowledge_documents WHERE namespace=$1`, ns) // their chunks went with the memories
 	s.bumpEpoch(ns)
 	return int(n), nil
 }
@@ -210,6 +212,15 @@ func (s *Store) EditMemory(ctx context.Context, ns, id, content string, importan
 	db, err := s.db(ctx)
 	if err != nil {
 		return err
+	}
+	if content != "" || metadata != nil {
+		// A knowledge-bank chunk is the document's own text at a recorded offset: it
+		// changes only by re-ingesting the document (knowledge.go).
+		var kind string
+		_ = db.QueryRowContext(ctx, `SELECT COALESCE(source_kind,'') FROM memories WHERE id::text=$1 AND namespace=$2`, id, ns).Scan(&kind)
+		if kind == documentSourceKind {
+			return fmt.Errorf("%w: this memory is a chunk of a knowledge-bank document; ingest the document again to change its text", ErrInvalidInput)
+		}
 	}
 	sets := "importance = importance" // a no-op base; editing is not an access (last_accessed_at = last recalled)
 	args := []any{id, ns}
