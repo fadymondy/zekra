@@ -137,6 +137,23 @@ func TestToolTranslation(t *testing.T) {
 			}},
 		{"memory_recall", map[string]any{"namespace": "a", "query": "q", "include_stale": true}, "POST", "/api/brain/recall",
 			func(b *fakeBackend) bool { return b.body["includeStale"] == true }},
+		{"experience_retain", map[string]any{"namespace": "a", "kind": "tool_failure", "subject": "curl", "summary": "tls", "lesson": "cacert",
+			"evidence": map[string]any{"code": "60"}}, "POST", "/api/brain/experiences",
+			func(b *fakeBackend) bool {
+				ev, _ := b.body["evidence"].(map[string]any)
+				return b.body["kind"] == "tool_failure" && b.body["lesson"] == "cacert" && ev["code"] == "60" && b.body["outcome"] == nil
+			}},
+		{"experience_list", map[string]any{"namespace": "a", "kinds": []any{"tool_failure", "user_correction"}, "subjects": []any{"curl"}, "limit": float64(5)}, "GET", "/api/brain/experiences",
+			func(b *fakeBackend) bool {
+				return b.query.Get("kind") == "tool_failure,user_correction" && b.query.Get("subject") == "curl" && b.query.Get("limit") == "5" && !b.query.Has("since")
+			}},
+		{"mental_model_define", map[string]any{"namespace": "a", "name": "pitfalls", "kinds": []any{"tool_failure"}}, "POST", "/api/brain/mental-models",
+			func(b *fakeBackend) bool { return b.body["name"] == "pitfalls" && b.body["question"] == nil }},
+		{"mental_model_get", map[string]any{"namespace": "a"}, "GET", "/api/brain/mental-models",
+			func(b *fakeBackend) bool { return b.query.Get("namespace") == "a" && !b.query.Has("name") }},
+		{"mental_model_reflect", map[string]any{"namespace": "a", "name": "pitfalls"}, "POST", "/api/brain/mental-models/reflect",
+			func(b *fakeBackend) bool { return b.body["name"] == "pitfalls" }},
+		{"mental_model_delete", map[string]any{"namespace": "a", "name": "pitfalls"}, "POST", "/api/brain/mental-models/delete", nil},
 		{"brain_activity", map[string]any{"namespace": "a", "op": "call", "tool": "memory_recall", "since": "24h"}, "GET", "/api/brain/activity",
 			func(b *fakeBackend) bool {
 				return b.query.Get("op") == "call" && b.query.Get("tool") == "memory_recall" &&

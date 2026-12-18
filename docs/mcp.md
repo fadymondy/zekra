@@ -317,6 +317,12 @@ the newest one. Access: write.
 
 Returns `{ "namespace", "sourceKind", "invalidated": <count> }`.
 
+#### Learning tools
+`experience_retain`, `experience_list`, `mental_model_define`, `mental_model_get`,
+`mental_model_reflect` and `mental_model_delete` record what happened to an agent (a failed
+tool call, a user correction) and consolidate it into standing answers that `memory_recall`
+returns. See [learning.md](learning.md).
+
 #### `memory_recall_archive` (zekra-mcp)
 Reserved for deep recall over the cold storage tier. It is not implemented yet and always
 returns an `unavailable` error.

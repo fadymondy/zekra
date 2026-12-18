@@ -20,6 +20,8 @@ type (
 	Embedder = ib.Embedder
 	Reranker = ib.Reranker
 	Engine   = ib.Engine
+	// Reflector writes the text of a mental model from the experiences behind it (see docs/learning.md).
+	Reflector = ib.Reflector
 
 	MediaReader  = ib.MediaReader
 	MediaText    = ib.MediaText
@@ -35,6 +37,10 @@ func RegisterEmbedder(k *togo.Kernel, e Embedder) { ib.RegisterEmbedder(k, e) }
 
 // RegisterReranker publishes the rerank driver (e.g. brain-tei) onto the kernel.
 func RegisterReranker(k *togo.Kernel, r Reranker) { ib.RegisterReranker(k, r) }
+
+// RegisterReflector publishes the driver that writes mental-model text (an LLM, say). Without one,
+// a deterministic extractive reflector is used and nothing leaves the process.
+func RegisterReflector(k *togo.Kernel, r Reflector) { ib.RegisterReflector(k, r) }
 
 // RegisterEngine publishes the cognify-engine driver (e.g. brain-cognee) onto the kernel.
 func RegisterEngine(k *togo.Kernel, e Engine) { ib.RegisterEngine(k, e) }

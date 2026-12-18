@@ -57,6 +57,13 @@ func (s *Service) RegisterRoutes(r chi.Router, secured func(http.HandlerFunc) ht
 	r.Get("/api/brain/conflicts", sec(s.ConflictsHandler))
 	r.Post("/api/brain/conflicts/resolve", sec(s.ResolveConflictHandler))
 	r.Get("/api/brain/provenance", sec(s.ProvenanceHandler))
+	// Learning layer (learning.go): typed experiences and the mental models consolidated from them.
+	r.Post("/api/brain/experiences", sec(s.RecordExperienceHandler))
+	r.Get("/api/brain/experiences", sec(s.ExperiencesHandler))
+	r.Post("/api/brain/mental-models", sec(s.DefineMentalModelHandler))
+	r.Get("/api/brain/mental-models", sec(s.MentalModelsHandler))
+	r.Post("/api/brain/mental-models/reflect", sec(s.ReflectHandler))
+	r.Post("/api/brain/mental-models/delete", sec(s.DeleteMentalModelHandler))
 	r.Get("/api/brain/brain", sec(s.BrainDetail))
 	r.Get("/api/brain/export", sec(s.Export))
 	r.Post("/api/brain/import", sec(s.Import))
