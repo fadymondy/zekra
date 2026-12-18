@@ -111,7 +111,7 @@ class Api:
         req.add_header("content-type", "application/json")
         req.add_header("X-Agent-Id", self.agent)
         if self.token:
-            req.add_header("Authorization", "Bearer " + self.token)
+            req.add_header("X-Zekra-Token", self.token)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return json.loads(r.read() or b"{}")
@@ -204,7 +204,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="LongMemEval retrieval harness for Zekra")
     p.add_argument("--data", required=True, help="LongMemEval JSON (longmemeval_s/m/oracle, or the bundled sample)")
     p.add_argument("--api", default=os.environ.get("ZEKRA_API_URL", "http://127.0.0.1:8080"))
-    p.add_argument("--token", help="bearer token (or ZEKRA_TOKEN); omit on a dev server without auth")
+    p.add_argument("--token", help="access token, sent as X-Zekra-Token (or ZEKRA_TOKEN); omit on a dev server without auth")
     p.add_argument("--mode", choices=["docs", "memories"], default="docs",
                    help="docs: each session is a verbatim knowledge-bank document, hits are cited; memories: one memory per turn")
     p.add_argument("--limit", type=int, default=10, help="questions to run (default 10)")
