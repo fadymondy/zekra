@@ -35,6 +35,14 @@ type neighbor struct {
 	SourceKind string
 	Importance float64
 	ValidAt    time.Time
+
+	// Ref is the memory's source_ref. Bank is set by fillNeighborAuthority when the
+	// neighbour is a VERIFIED chunk of a knowledge-bank document (knowledge.go); then
+	// Authority is that document's rank (authorityRank). A plain write never retires
+	// or supersedes a bank chunk, and a conflict prefers the higher authority.
+	Ref       string
+	Bank      bool
+	Authority int
 }
 
 // writeDecision returns the action and, for UPDATE/NOOP/INVALIDATE, the id of the

@@ -41,7 +41,9 @@ var toolDefs = []map[string]any{
 	{
 		"name": "memory_recall",
 		"description": "Hybrid retrieval (runs §4.2): scoped vector + BM25 fused with RRF + salience, " +
-			"reranked (bge-reranker-v2-m3), optional 1-hop entity expansion. Hot tier only; p95 < 300ms.",
+			"reranked (bge-reranker-v2-m3), optional 1-hop entity expansion. Hot tier only; p95 < 300ms. A hit that is a " +
+			"chunk of a knowledge-bank document (document_retain) carries a `citation` — documentId, title, chunk, " +
+			"character offsets, authority and the exact quote — and higher-authority documents rank first.",
 		"inputSchema": obj(prop{
 			"namespace":            prop{"type": "string", "description": "memory scope (read-checked against grants)"},
 			"query":                prop{"type": "string", "description": "natural-language query (vector + BM25)"},

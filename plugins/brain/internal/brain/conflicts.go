@@ -382,6 +382,9 @@ type memFacts struct {
 	Owner      string
 	Importance float64
 	ValidAt    time.Time
+	// Authority is the rank of the knowledge-bank document the memory is a chunk of
+	// (authorityRank: primary 2, secondary 1, note 0); 0 for every other memory.
+	Authority int
 }
 
 // sourceWeight ranks where a memory came from: a person writing it by hand beats a
@@ -412,7 +415,8 @@ func sourceWeight(kind string) float64 {
 //	recency = 1 / (1 + age_days/30)   (valid_at; a month old ≈ 0.5)
 //
 // The higher score is the preferred side; a tie (|Δ| < 0.01) goes to the newer
-// memory. It is a default for readers, never an automatic deletion.
+// memory. It is a default for readers, never an automatic deletion. (preferredOf
+// puts document authority in front of this score.)
 func conflictCredibility(m memFacts, now time.Time) map[string]float64 {
 	age := now.Sub(m.ValidAt).Hours() / 24
 	if age < 0 {
@@ -427,10 +431,24 @@ func conflictCredibility(m memFacts, now time.Time) map[string]float64 {
 }
 
 // preferredOf returns the preferred memory id and the credibility breakdown.
+//
+// Document authority (knowledge.go) comes first: when the two sides are chunks of
+// documents at different levels (primary > secondary > note; any other memory counts
+// as note level), the higher one is preferred whatever its age. Equal authority falls
+// back to the credibility score.
 func preferredOf(a, b memFacts, now time.Time) (string, map[string]any) {
 	ca, cb := conflictCredibility(a, now), conflictCredibility(b, now)
 	pref := b.ID
+	rule := "score = 0.40*recency + 0.35*source + 0.25*importance; tie -> newer"
+	cred := map[string]any{"a": ca, "b": cb}
 	switch d := ca["score"] - cb["score"]; {
+	case a.Authority != b.Authority:
+		pref = b.ID
+		if a.Authority > b.Authority {
+			pref = a.ID
+		}
+		rule = "authority first (primary > secondary > note); else " + rule
+		cred["authority"] = map[string]string{"a": authorityName(a.Authority), "b": authorityName(b.Authority)}
 	case d >= 0.01:
 		pref = a.ID
 	case d <= -0.01:
@@ -440,10 +458,8 @@ func preferredOf(a, b memFacts, now time.Time) (string, map[string]any) {
 			pref = a.ID
 		}
 	}
-	return pref, map[string]any{
-		"a": ca, "b": cb,
-		"rule": "score = 0.40*recency + 0.35*source + 0.25*importance; tie -> newer",
-	}
+	cred["rule"] = rule
+	return pref, cred
 }
 
 // --- detection on retain ----------------------------------------------------------
@@ -556,13 +572,14 @@ func (s *Store) recordConflicts(ctx context.Context, db *sql.DB, in MemoryInput,
 	if in.ValidAt != nil && !in.ValidAt.IsZero() {
 		validAt = *in.ValidAt
 	}
-	incoming := memFacts{ID: newID, SourceKind: in.SourceKind, Owner: in.OwnerAgentID, Importance: imp, ValidAt: validAt}
+	incoming := memFacts{ID: newID, SourceKind: in.SourceKind, Owner: in.OwnerAgentID, Importance: imp, ValidAt: validAt, Authority: in.authority}
 	var refs []ConflictRef
 	for _, fc := range found {
 		if fc.n.ID == newID {
 			continue
 		}
-		existing := memFacts{ID: fc.n.ID, SourceKind: fc.n.SourceKind, Owner: fc.n.Owner, Importance: fc.n.Importance, ValidAt: fc.n.ValidAt}
+		existing := memFacts{ID: fc.n.ID, SourceKind: fc.n.SourceKind, Owner: fc.n.Owner, Importance: fc.n.Importance, ValidAt: fc.n.ValidAt,
+			Authority: fc.n.Authority}
 		pref, cred := preferredOf(existing, incoming, time.Now())
 		if fc.status == ConflictKeepNew {
 			pref = newID

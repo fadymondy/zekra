@@ -153,6 +153,7 @@ func (f *fix) clean() {
 	like := f.prefix + "%"
 	for _, q := range []string{
 		`DELETE FROM memories WHERE namespace LIKE $1`,
+		`DELETE FROM knowledge_documents WHERE namespace LIKE $1`,
 		`DELETE FROM notes WHERE namespace LIKE $1`,
 		`DELETE FROM entity_edges WHERE namespace LIKE $1`,
 		`DELETE FROM entities WHERE namespace LIKE $1`,

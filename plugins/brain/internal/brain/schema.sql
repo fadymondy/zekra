@@ -1110,3 +1110,57 @@ CREATE TABLE IF NOT EXISTS public.mental_models (
   refreshed_at  timestamptz,
   UNIQUE (namespace, name)
 );
+
+-- ── Knowledge banks (knowledge.go; docs/knowledge-banks.md) ──────────────────────
+-- A bank document is a source text kept VERBATIM: body is exactly what was
+-- ingested (the one exception is secret redaction, which every write already gets;
+-- redacted lists the vault names). Its chunks are memories (source_kind='knowledge_document',
+-- source_ref='kbdoc:<id>#<n>', metadata documentId/chunk/start/end/version), so recall,
+-- BM25, the L1 cache, derivations and conflicts all work on them unchanged.
+--
+--   authority  how far the document is to be trusted when sources disagree:
+--              primary (official) > secondary > note. Recall nudges higher
+--              authority up and breaks ties by it; a conflict between two memories
+--              prefers the side with the higher authority (conflicts.go).
+--   chunks     the chunk plan of the CURRENT text: [{start,end,sha256}] with start/end
+--              in Unicode code points (end exclusive), so a citation can be checked
+--              with substr(body, start+1, end-start), and a recalled chunk is only
+--              cited when the sha256 of the memory's text matches its entry here.
+--   indexed_version  the version whose chunks are all in recall (0 = never complete);
+--              index_error is the last chunk that could not be written (embedder
+--              down, ...). Every ingest compares the live chunk memories with the
+--              text and writes what is missing, so neither is needed to recover.
+--   ref        the caller's stable key (a path, a URL, an id). The same ref again is
+--              a new VERSION of the document; without a ref the text itself is the
+--              identity (the same text again is a duplicate).
+-- Deleting tombstones (deleted_at) and invalidates the chunk memories; nothing is
+-- hard-deleted. Idempotent.
+CREATE TABLE IF NOT EXISTS public.knowledge_documents (
+  id               uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  namespace        text        NOT NULL,
+  ref              text,
+  title            text        NOT NULL,
+  uri              text,
+  authority        text        NOT NULL DEFAULT 'secondary',
+  body             text        NOT NULL,
+  body_sha256      text        NOT NULL,
+  version          int         NOT NULL DEFAULT 1,
+  chunks           jsonb       NOT NULL DEFAULT '[]'::jsonb,
+  indexed_version  int         NOT NULL DEFAULT 0,
+  index_error      text,
+  redacted         text[]      NOT NULL DEFAULT '{}',
+  metadata         jsonb       NOT NULL DEFAULT '{}'::jsonb,
+  created_by       text,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  deleted_at       timestamptz,
+  CONSTRAINT knowledge_documents_authority_chk CHECK (authority IN ('primary','secondary','note')),
+  CONSTRAINT knowledge_documents_body_chk      CHECK (body <> '')
+);
+-- One live document per (brain, ref); a ref-less document is unique by its text.
+CREATE UNIQUE INDEX IF NOT EXISTS knowledge_documents_ns_ref
+  ON public.knowledge_documents (namespace, ref) WHERE ref IS NOT NULL AND deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS knowledge_documents_ns_sha
+  ON public.knowledge_documents (namespace, body_sha256) WHERE ref IS NULL AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS knowledge_documents_ns_updated
+  ON public.knowledge_documents (namespace, updated_at DESC, id) WHERE deleted_at IS NULL;

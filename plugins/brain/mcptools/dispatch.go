@@ -44,6 +44,8 @@ var toolAccess = map[string]Access{
 	"experience_retain": AccessWrite, "experience_list": AccessRead,
 	"mental_model_define": AccessWrite, "mental_model_get": AccessRead,
 	"mental_model_reflect": AccessWrite, "mental_model_delete": AccessWrite,
+	"document_retain": AccessWrite, "document_get": AccessRead, "document_list": AccessRead,
+	"document_update": AccessWrite, "document_delete": AccessWrite,
 }
 
 // ToolAccess returns a tool's access class (admin for an unknown tool: fail closed).
@@ -56,12 +58,13 @@ func ToolAccess(name string) Access {
 
 // Tools returns every tool definition (memory + graph + ACL + notes).
 func Tools() []map[string]any {
-	defs := make([]map[string]any, 0, len(toolDefs)+len(noteToolDefs)+len(graphToolDefs)+len(mediaToolDefs)+len(learningToolDefs))
+	defs := make([]map[string]any, 0, len(toolDefs)+len(noteToolDefs)+len(graphToolDefs)+len(mediaToolDefs)+len(learningToolDefs)+len(knowledgeToolDefs))
 	defs = append(defs, toolDefs...)
 	defs = append(defs, noteToolDefs...)
 	defs = append(defs, graphToolDefs...)
 	defs = append(defs, mediaToolDefs...)
 	defs = append(defs, learningToolDefs...)
+	defs = append(defs, knowledgeToolDefs...)
 
 	// Codex's `writes` approval mode relies on the standard MCP annotation to
 	// distinguish read-only tools from mutations. Copy each definition before
@@ -295,6 +298,25 @@ func Call(ctx context.Context, b Backend, name string, args map[string]any) (Res
 	case "media_list":
 		get("/api/brain/media", nonEmpty(url.Values{"namespace": {str(args["namespace"])},
 			"kind": {str(args["kind"])}, "limit": {str(args["limit"])}}))
+	case "document_retain":
+		post("/api/brain/documents", map[string]any{
+			"namespace": args["namespace"], "text": args["text"], "title": args["title"], "ref": args["ref"],
+			"uri": args["uri"], "authority": args["authority"], "metadata": args["metadata"], "validAt": args["valid_at"]})
+	case "document_get":
+		qv := url.Values{}
+		if v, _ := args["include_text"].(bool); v {
+			qv.Set("text", "1")
+		}
+		get("/api/brain/documents/"+url.PathEscape(str(args["id"])), qv)
+	case "document_list":
+		get("/api/brain/documents", nonEmpty(url.Values{"namespace": {str(args["namespace"])},
+			"authority": {str(args["authority"])}, "q": {str(args["query"])},
+			"limit": {str(args["limit"])}, "cursor": {str(args["cursor"])}}))
+	case "document_update":
+		patch("/api/brain/documents/"+url.PathEscape(str(args["id"])), map[string]any{
+			"title": args["title"], "uri": args["uri"], "authority": args["authority"], "metadata": args["metadata"]})
+	case "document_delete":
+		del("/api/brain/documents/" + url.PathEscape(str(args["id"])))
 	case "note_get":
 		get(note(""), nil)
 	case "note_search":

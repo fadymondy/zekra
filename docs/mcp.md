@@ -235,7 +235,7 @@ reranking and optional one-hop entity expansion. Access: read.
 | `exclude_source_kinds` | string[] | | **zekra-mcp.** Drop memories from these `sourceKind` values |
 | `include_stale` | boolean | | Also return memories derived from a source that was retired, flagged with `staleSource` and ranked at half score (default `false`: they are left out) |
 
-Returns `{ "results": [ { id, content, score, network, memoryType, sourceKind, sourceRef, importance, validAt, viaEntity?, conflicts?, staleSource? } ], "conflicts"? }`. When results contradict each other, `conflicts` lists the open [conflicts](#list_conflicts) between them.
+Returns `{ "results": [ { id, content, score, network, memoryType, sourceKind, sourceRef, importance, validAt, viaEntity?, conflicts?, staleSource?, citation? } ], "conflicts"? }`. `citation` is set on a chunk of a [knowledge-bank document](./knowledge-banks.md): `{ documentId, title, uri?, ref?, authority, version, chunk, chunks, start, end, quote }`. When results contradict each other, `conflicts` lists the open [conflicts](#list_conflicts) between them.
 An empty result is recorded as a [knowledge gap](#memory_gaps).
 
 #### `memory_retain`
@@ -365,6 +365,44 @@ comes back if you change the resolution later. Access: write.
 | `id` | string | yes |
 | `resolution` | string: `keep_new`, `keep_old`, `both_valid_scoped` or `open` | yes |
 | `note` | string | |
+
+### Knowledge banks
+
+Source documents kept verbatim, cut into exact-quote chunks, cited by `memory_recall` and ranked
+by authority. See [Knowledge banks](./knowledge-banks.md) for the whole picture.
+
+#### `document_retain`
+Add a document, or send the same `ref` again for a new version (only changed chunks are
+re-embedded). Access: write; a `primary` document needs brain-admin rights.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `namespace` | string | yes | |
+| `text` | string | yes | The document as written, at most 1 MiB |
+| `ref` | string | | Your stable key for the document. Without it the text is the identity |
+| `title` | string | | Default: the first line, or the `ref` |
+| `uri` | string | | Where it lives, shown in citations |
+| `authority` | string | | `primary` (or `official`), `secondary` (default) or `note` |
+| `metadata` | object | | Free-form labels, at most 16 KiB |
+| `valid_at` | string | | RFC 3339, for backfills |
+
+Returns the document with `id`, `version`, `decision` (`add`, `update` or `noop`), `retainedChunks`, `indexed`, `indexError?` and `conflicts?`.
+
+#### `document_get`
+A document with its chunk table. Access: read. Arguments: `id` (required), `include_text`
+(also return the full text and every chunk's text).
+
+#### `document_list`
+A brain's documents, newest change first, without text. Access: read. Arguments: `namespace`
+(required), `authority`, `query` (part of the title or ref), `limit` (default 50, at most 200),
+`cursor` (the previous page's `nextCursor`).
+
+#### `document_update`
+Change `title`, `uri`, `authority` or `metadata` (the text changes through `document_retain`).
+Access: write. Arguments: `id` (required) and the fields to change.
+
+#### `document_delete`
+Remove a document from recall and tombstone it. Access: write. Argument: `id`.
 
 ### Brains
 

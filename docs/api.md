@@ -164,6 +164,11 @@ When results contradict each other, each one carries a `conflicts` list and the 
 adds a top-level `conflicts` array (see [Conflicts](#conflicts)). The less credible side of
 an open conflict is ranked directly below the side Zekra prefers. Neither is dropped.
 
+A result that is a chunk of a [knowledge-bank document](./knowledge-banks.md) also carries a
+`citation` (`documentId`, `title`, `uri?`, `ref?`, `authority`, `version`, `chunk`, `chunks`,
+`start`, `end`, `quote`). `start` and `end` are character offsets into the document's text and
+`quote` is exactly that slice. Chunks of higher-authority documents rank slightly higher.
+
 ### `POST /api/brain/search`
 
 The same kind of search across several brains. Access: read on each brain searched.
@@ -202,6 +207,22 @@ write. Returns `{ "id", "invalidAt" }`.
 
 `{ namespace, sourceKind? }`. Soft-invalidates memories that share a `sourceRef`, keeping
 the newest. Access: write. Returns `{ "namespace", "sourceKind", "invalidated": <n> }`.
+
+## Knowledge banks
+
+Source documents kept verbatim, with citations on recall and a document authority. Full guide:
+[Knowledge banks](./knowledge-banks.md).
+
+| Endpoint | Body or query | Returns |
+|---|---|---|
+| `POST /api/brain/documents` | `{ namespace, text, title?, ref?, uri?, authority?, metadata?, validAt? }` | `201` a new document, `200` a new version or no change: the document plus `decision` (`add`, `update`, `noop`), `retainedChunks`, `removedChunks?`, `conflicts?` |
+| `GET /api/brain/documents` | `?namespace=&authority=&q=&limit=&cursor=` | `{ documents, nextCursor? }`, newest change first, without text |
+| `GET /api/brain/documents/{id}` | `?text=1` for the text | The document and its `chunkList` |
+| `PATCH /api/brain/documents/{id}` | `{ title?, uri?, authority?, metadata? }` | The updated document |
+| `DELETE /api/brain/documents/{id}` | | The document, tombstoned (`deletedAt`) |
+
+Reads need read access, writes need write access. Creating, changing or deleting a `primary`
+document needs brain-admin rights.
 
 ## Brains
 

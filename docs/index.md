@@ -192,6 +192,14 @@ Connectors pull external content into a brain: inline text or markdown, a crawle
 GitHub repository, a SQL query, or pushed webhook events. The content goes through the same
 retain pipeline. See [Data sources](./data-sources.md).
 
+### Knowledge banks
+
+A brain can also keep **source documents** (a spec, a policy, a contract) word for word.
+Zekra cuts each one into chunks that are exact quotes of it, and a recalled chunk carries a
+`citation` with the document, chunk, character offsets and the exact quote. Each document has
+an authority (`primary`, `secondary` or `note`) that ranks it and decides which source wins when
+two disagree. See [Knowledge banks](./knowledge-banks.md).
+
 ### Chat
 
 `brain_chat` / `POST /api/brain/chat` asks a brain a question. A tool-calling agent uses the
@@ -221,4 +229,4 @@ a token.
 - [MCP server](./mcp.md): every tool and client setup
 - [CLI](./cli.md): `zekra` commands and the Claude Code plugin
 - [REST API](./api.md): endpoints, payloads, errors and events
-- [Data sources](./data-sources.md) · [Capture hook](./capture-hook.md) · [Security](./security.md) · [Self-hosting](./self-hosting.md)
+- [Data sources](./data-sources.md) · [Knowledge banks](./knowledge-banks.md) · [Capture hook](./capture-hook.md) · [Security](./security.md) · [Self-hosting](./self-hosting.md)
