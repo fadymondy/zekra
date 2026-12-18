@@ -150,7 +150,7 @@ Full docs at **https://zekra.dev/en/docs** (source: [`docs/`](./docs)):
 - [CLI](./docs/cli.md): the `zekra` command and the Claude Code plugin
 - [REST API](./docs/api.md): endpoints, errors, events, TypeScript client
 - [Data sources](./docs/data-sources.md) · [Knowledge banks](./docs/knowledge-banks.md) ·
-  [Capture hook](./docs/capture-hook.md) · [Security](./docs/security.md) ·
+  [Agent hooks](./docs/capture-hook.md) · [Security](./docs/security.md) ·
   [Self-hosting](./docs/self-hosting.md)
 
 ## Contributing

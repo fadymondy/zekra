@@ -75,5 +75,5 @@ experience memories. Both are created idempotently by the plugin's `schema.sql`.
 ## Not here yet
 
 Hindsight also keeps *observations* (beliefs derived automatically from every retain), and refreshes
-models on a trigger. Here consolidation runs when asked (`mental_model_reflect`); calling it after a
-session is the job of the coding-agent hooks (P2 of ZEKRA-HINDSIGHT-GAPS).
+models on a trigger. Here consolidation runs when asked (`mental_model_reflect`); the
+[agent hooks](./capture-hook.md) can ask for it after a session (`ZEKRA_HOOK_REFLECT=1`).
