@@ -30,6 +30,8 @@ jobs:
         run: |
           go test -count=1 ./...
           for m in plugins/*/; do (cd "$m" && go test -count=1 ./...); done
+      - name: Benchmark harness (pure tests, no server)
+        run: cd scripts/bench && python3 -W error -m unittest -q test_longmemeval
 
   web:
     runs-on: ubuntu-latest
