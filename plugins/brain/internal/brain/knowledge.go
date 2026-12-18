@@ -432,6 +432,11 @@ func (in *DocumentInput) validate() error {
 		return fmt.Errorf("%w: namespace is required", ErrInvalidInput)
 	}
 	in.Ref, in.Title, in.URI = strings.TrimSpace(in.Ref), strings.TrimSpace(in.Title), strings.TrimSpace(in.URI)
+	for _, f := range [...]struct{ name, v string }{{"namespace", in.Namespace}, {"ref", in.Ref}, {"title", in.Title}, {"uri", in.URI}} {
+		if badLabel(f.v) {
+			return labelErr(f.name)
+		}
+	}
 	if len(in.Ref) > docMaxRef {
 		return fmt.Errorf("%w: ref is longer than %d bytes", ErrInvalidInput, docMaxRef)
 	}
@@ -468,7 +473,40 @@ func validDocMeta(m map[string]any) error {
 	if err != nil || len(b) > docMaxMeta {
 		return fmt.Errorf("%w: metadata must be a JSON object of at most %d bytes", ErrInvalidInput, docMaxMeta)
 	}
+	if metaHasNUL(m) {
+		return fmt.Errorf("%w: metadata must not contain NUL characters", ErrInvalidInput)
+	}
 	return nil
+}
+
+// badLabel reports a title, ref, uri, namespace or filter that Postgres cannot
+// store: invalid UTF-8 or a NUL byte (a text parameter cannot carry one, SQLSTATE
+// 22021, which would otherwise surface as a 503).
+func badLabel(s string) bool { return !utf8.ValidString(s) || strings.ContainsRune(s, 0) }
+
+func labelErr(name string) error {
+	return fmt.Errorf("%w: %s must be valid UTF-8 without NUL characters", ErrInvalidInput, name)
+}
+
+// metaHasNUL walks decoded JSON: jsonb cannot hold \u0000 in a string (SQLSTATE 22P05).
+func metaHasNUL(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return strings.ContainsRune(x, 0)
+	case map[string]any:
+		for k, e := range x {
+			if strings.ContainsRune(k, 0) || metaHasNUL(e) {
+				return true
+			}
+		}
+	case []any:
+		for _, e := range x {
+			if metaHasNUL(e) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // defaultTitle: the first line of the text, without its heading marks.
@@ -618,6 +656,12 @@ func (s *Store) ListDocuments(ctx context.Context, q DocumentQuery) (*DocumentPa
 	page := &DocumentPage{Documents: []KnowledgeDocument{}}
 	if q.Namespace == "" {
 		return nil, fmt.Errorf("%w: namespace is required", ErrInvalidInput)
+	}
+	if badLabel(q.Namespace) {
+		return nil, labelErr("namespace")
+	}
+	if badLabel(q.Q) {
+		return nil, labelErr("query")
 	}
 	if q.Limit <= 0 || q.Limit > 200 {
 		q.Limit = 50
@@ -1114,12 +1158,18 @@ func (s *Store) UpdateDocument(ctx context.Context, id string, p DocumentPatch, 
 		if t == "" || utf8.RuneCountInString(t) > docMaxTitle {
 			return nil, fmt.Errorf("%w: title must be 1-%d characters", ErrInvalidInput, docMaxTitle)
 		}
+		if badLabel(t) {
+			return nil, labelErr("title")
+		}
 		p.Title = &t
 	}
 	if p.URI != nil {
 		u := strings.TrimSpace(*p.URI)
 		if len(u) > docMaxURI {
 			return nil, fmt.Errorf("%w: uri is longer than %d bytes", ErrInvalidInput, docMaxURI)
+		}
+		if badLabel(u) {
+			return nil, labelErr("uri")
 		}
 		p.URI = &u
 	}

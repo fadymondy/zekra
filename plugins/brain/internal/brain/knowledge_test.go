@@ -7,6 +7,7 @@ source kind. The database-backed tests are in knowledge_db_test.go.
 */
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -371,9 +372,39 @@ func TestDocumentInputValidate(t *testing.T) {
 		"bad authority":   {Namespace: "ns", Text: "x", Authority: "supreme"},
 		"huge metadata":   {Namespace: "ns", Text: "x", Metadata: map[string]any{"k": strings.Repeat("v", docMaxMeta)}},
 		"unencodable":     {Namespace: "ns", Text: "x", Metadata: map[string]any{"k": make(chan int)}},
+		// Postgres cannot store a NUL byte in a text parameter (22021) or \u0000 in jsonb
+		// (22P05): both must be a 400 here, not a 503 from the database.
+		"NUL namespace": {Namespace: "n\x00s", Text: "x"},
+		"NUL ref":       {Namespace: "ns", Text: "x", Ref: "a\x00b"},
+		"NUL title":     {Namespace: "ns", Text: "x", Title: "a\x00b"},
+		"NUL uri":       {Namespace: "ns", Text: "x", URI: "http://a\x00b"},
+		"bad UTF-8 ref": {Namespace: "ns", Text: "x", Ref: "a\xffb"},
+		"NUL in meta":   {Namespace: "ns", Text: "x", Metadata: map[string]any{"k": "a\x00b"}},
+		"NUL meta key":  {Namespace: "ns", Text: "x", Metadata: map[string]any{"a\x00b": 1}},
+		"NUL nested":    {Namespace: "ns", Text: "x", Metadata: map[string]any{"k": []any{map[string]any{"j": "\x00"}}}},
 	}
 	for name, in := range bad {
 		if err := in.validate(); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("%s: err = %v, want ErrInvalidInput", name, err)
+		}
+	}
+	// the same limits hold for a label change and for the list filter (both fail before the database is used)
+	nul, id := "a\x00b", "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+	var st Store
+	for name, p := range map[string]DocumentPatch{
+		"patch NUL title": {Title: &nul},
+		"patch NUL uri":   {URI: &nul},
+		"patch NUL meta":  {Metadata: map[string]any{"k": nul}},
+	} {
+		if _, err := st.UpdateDocument(context.Background(), id, p, true); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("%s: err = %v, want ErrInvalidInput", name, err)
+		}
+	}
+	for name, q := range map[string]DocumentQuery{
+		"list NUL query":     {Namespace: "ns", Q: nul},
+		"list NUL namespace": {Namespace: nul},
+	} {
+		if _, err := st.ListDocuments(context.Background(), q); !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("%s: err = %v, want ErrInvalidInput", name, err)
 		}
 	}
