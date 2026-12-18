@@ -1,0 +1,229 @@
+[
+ {
+  "question_id": "s001",
+  "question_type": "single-session-user",
+  "question": "What city did I say my sister moved to?",
+  "answer": "Lisbon",
+  "question_date": "2026/11/20 (Fri) 09:00",
+  "haystack_session_ids": [
+   "a1",
+   "f1",
+   "f2",
+   "f3",
+   "f4"
+  ],
+  "haystack_dates": [
+   "2026/10/01 (Mon) 10:00",
+   "2026/10/02 (Mon) 10:00",
+   "2026/10/03 (Mon) 10:00",
+   "2026/10/04 (Mon) 10:00",
+   "2026/10/05 (Mon) 10:00"
+  ],
+  "haystack_sessions": [
+   [
+    {
+     "role": "user",
+     "content": "My sister just moved to Lisbon for a new job, I'm going to visit in spring."
+    },
+    {
+     "role": "assistant",
+     "content": "That sounds lovely! Do you know what time of year is best for Lisbon?"
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "What's a good recipe for lentil soup?"
+    },
+    {
+     "role": "assistant",
+     "content": "Saute onion and garlic, add red lentils, cumin, stock; simmer 25 minutes."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "How do I change a flat bike tyre?"
+    },
+    {
+     "role": "assistant",
+     "content": "Remove the wheel, lever off the tyre, swap the inner tube, pump to 60 psi."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "Suggest a name for a grey kitten."
+    },
+    {
+     "role": "assistant",
+     "content": "How about Ash, Smoky or Pebble?"
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "Explain what a mutex is."
+    },
+    {
+     "role": "assistant",
+     "content": "A mutex lets only one thread enter a critical section at a time."
+    }
+   ]
+  ],
+  "answer_session_ids": [
+   "a1"
+  ]
+ },
+ {
+  "question_id": "m001",
+  "question_type": "multi-session",
+  "question": "Which two programming languages have I said I am learning?",
+  "answer": "Rust and Zig",
+  "question_date": "2026/11/20 (Fri) 09:00",
+  "haystack_session_ids": [
+   "b1",
+   "b2",
+   "f1",
+   "f2",
+   "f3",
+   "f4"
+  ],
+  "haystack_dates": [
+   "2026/10/01 (Mon) 10:00",
+   "2026/10/02 (Mon) 10:00",
+   "2026/10/03 (Mon) 10:00",
+   "2026/10/04 (Mon) 10:00",
+   "2026/10/05 (Mon) 10:00",
+   "2026/10/06 (Mon) 10:00"
+  ],
+  "haystack_sessions": [
+   [
+    {
+     "role": "user",
+     "content": "I started learning Rust this month, the borrow checker is humbling."
+    },
+    {
+     "role": "assistant",
+     "content": "Keep at it, ownership clicks after a few projects."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "Besides Rust I'm also picking up Zig for small command line tools."
+    },
+    {
+     "role": "assistant",
+     "content": "Zig's comptime is a nice fit for that."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "What's a good recipe for lentil soup?"
+    },
+    {
+     "role": "assistant",
+     "content": "Saute onion and garlic, add red lentils, cumin, stock; simmer 25 minutes."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "How do I change a flat bike tyre?"
+    },
+    {
+     "role": "assistant",
+     "content": "Remove the wheel, lever off the tyre, swap the inner tube, pump to 60 psi."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "Suggest a name for a grey kitten."
+    },
+    {
+     "role": "assistant",
+     "content": "How about Ash, Smoky or Pebble?"
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "Explain what a mutex is."
+    },
+    {
+     "role": "assistant",
+     "content": "A mutex lets only one thread enter a critical section at a time."
+    }
+   ]
+  ],
+  "answer_session_ids": [
+   "b1",
+   "b2"
+  ]
+ },
+ {
+  "question_id": "t001_abs",
+  "question_type": "single-session-user",
+  "question": "What is the name of my pet parrot?",
+  "answer": "(not mentioned: abstain)",
+  "question_date": "2026/11/20 (Fri) 09:00",
+  "haystack_session_ids": [
+   "f1",
+   "f2",
+   "f3",
+   "f4"
+  ],
+  "haystack_dates": [
+   "2026/10/01 (Mon) 10:00",
+   "2026/10/02 (Mon) 10:00",
+   "2026/10/03 (Mon) 10:00",
+   "2026/10/04 (Mon) 10:00"
+  ],
+  "haystack_sessions": [
+   [
+    {
+     "role": "user",
+     "content": "What's a good recipe for lentil soup?"
+    },
+    {
+     "role": "assistant",
+     "content": "Saute onion and garlic, add red lentils, cumin, stock; simmer 25 minutes."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "How do I change a flat bike tyre?"
+    },
+    {
+     "role": "assistant",
+     "content": "Remove the wheel, lever off the tyre, swap the inner tube, pump to 60 psi."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "Suggest a name for a grey kitten."
+    },
+    {
+     "role": "assistant",
+     "content": "How about Ash, Smoky or Pebble?"
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "Explain what a mutex is."
+    },
+    {
+     "role": "assistant",
+     "content": "A mutex lets only one thread enter a critical section at a time."
+    }
+   ]
+  ],
+  "answer_session_ids": []
+ }
+]
