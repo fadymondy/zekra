@@ -167,7 +167,8 @@ To use the hooks without the plugin, add them to your Claude Code `settings.json
 ```
 
 Writing to the brain stays model-driven on purpose, so that stored memories are selective
-and distilled. For automatic capture of turns, see the [capture hook](./capture-hook.md).
+and distilled. For hooks that recall and (opt-in) capture automatically in Claude Code and Codex, see the
+[agent hooks](./capture-hook.md).
 
 ### Other
 

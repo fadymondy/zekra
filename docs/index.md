@@ -229,4 +229,4 @@ a token.
 - [MCP server](./mcp.md): every tool and client setup
 - [CLI](./cli.md): `zekra` commands and the Claude Code plugin
 - [REST API](./api.md): endpoints, payloads, errors and events
-- [Data sources](./data-sources.md) · [Knowledge banks](./knowledge-banks.md) · [Benchmarks](./benchmarks.md) · [SDKs](./sdk.md) · [Capture hook](./capture-hook.md) · [Security](./security.md) · [Self-hosting](./self-hosting.md)
+- [Data sources](./data-sources.md) · [Knowledge banks](./knowledge-banks.md) · [Benchmarks](./benchmarks.md) · [SDKs](./sdk.md) · [Agent hooks](./capture-hook.md) · [Security](./security.md) · [Self-hosting](./self-hosting.md)
