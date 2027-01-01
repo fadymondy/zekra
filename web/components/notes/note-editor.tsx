@@ -79,6 +79,7 @@ import {
   useNoteVersions,
   type Note,
 } from "@/lib/notes";
+import { planDraftSave, titleFromBody } from "@/lib/notes/note-draft";
 import { cn } from "@/lib/utils";
 
 type Draft = {
@@ -124,14 +125,18 @@ export function graphHref(
 export function NoteEditor({
   note,
   onSaved,
+  onCreated,
   onDeleted,
   onBack,
   onOpenNote,
   embedded,
   initialMode,
 }: {
+  /** A draft has `id === ""`: nothing exists on the server until the user has written something. */
   note: Note;
   onSaved: (n: Note) => void;
+  /** A draft's first save created the note. */
+  onCreated?: (n: Note) => void;
   onDeleted: () => void;
   onBack?: () => void;
   onOpenNote?: (id: string) => void;
@@ -176,6 +181,10 @@ export function NoteEditor({
   const previewRef = useRef<HTMLDivElement | null>(null);
 
   const version = useRef(note.version);
+  // "" while this is a draft; the created note's id after its first save.
+  const idRef = useRef(note.id);
+  // A draft's title follows its first words until the user types a title of their own.
+  const titleAuto = useRef(!note.id);
   const serverRef = useRef(note);
   useEffect(() => {
     serverRef.current = server;
@@ -189,6 +198,10 @@ export function NoteEditor({
   useEffect(() => {
     onSavedRef.current = onSaved;
   }, [onSaved]);
+  const onCreatedRef = useRef(onCreated);
+  useEffect(() => {
+    onCreatedRef.current = onCreated;
+  }, [onCreated]);
   // The draft lives in state for rendering and in a ref for the async save path.
   const putDraft = (d: Draft) => {
     draftRef.current = d;
@@ -203,16 +216,42 @@ export function NoteEditor({
       again.current = true;
       return;
     }
+    // A draft with nothing in it is not a note: leaving it empty creates nothing.
+    if (!idRef.current && planDraftSave(draftRef.current).action === "skip") {
+      dirty.current = false;
+      setState("idle");
+      return;
+    }
     inFlight.current = true;
     dirty.current = false;
     setState("saving");
     try {
       const before = serverRef.current;
-      const n = await notesApi.update(
-        note.id,
-        version.current,
-        draftRef.current,
-      );
+      let payload = draftRef.current;
+      if (titleAuto.current) {
+        const first =
+          titleFromBody(payload.body) || titleFromBody(payload.description);
+        if (first && first !== payload.title) {
+          payload = { ...payload, title: first };
+          putDraft(payload);
+        }
+      }
+      let n: Note;
+      if (idRef.current) {
+        n = await notesApi.update(idRef.current, version.current, payload);
+      } else {
+        n = await notesApi.create(note.namespace, payload);
+        idRef.current = n.id;
+        // create() carries title, body, tags, category and pin; the rest follows as an update.
+        if (
+          payload.description !== (n.description ?? "") ||
+          payload.icon !== (n.icon ?? "") ||
+          payload.color !== (n.color ?? "") ||
+          payload.archived !== n.archived
+        )
+          again.current = dirty.current = true;
+        onCreatedRef.current?.(n);
+      }
       version.current = n.version;
       setServer(n);
       setState(dirty.current ? "dirty" : "saved");
@@ -242,7 +281,7 @@ export function NoteEditor({
         void save();
       }
     }
-  }, [note.id, t]);
+  }, [note.namespace, t]);
 
   // Every edit schedules a save; a conflict pauses autosave until the user picks a side.
   const edit = (patch: Partial<Draft>, immediate = false) => {
@@ -296,7 +335,12 @@ export function NoteEditor({
 
   async function remove() {
     try {
-      await notesApi.remove(note.id);
+      if (!idRef.current) {
+        dirty.current = false;
+        onDeleted();
+        return;
+      }
+      await notesApi.remove(idRef.current);
       dirty.current = false;
       toast.success(t("notes.deletedToast"));
       setDeleteOpen(false);
@@ -311,7 +355,7 @@ export function NoteEditor({
 
   async function restore(v: number) {
     try {
-      const n = await notesApi.restore(note.id, v);
+      const n = await notesApi.restore(idRef.current, v);
       version.current = n.version;
       dirty.current = false;
       setServer(n);
@@ -457,9 +501,10 @@ export function NoteEditor({
               rows={1}
               dir="auto"
               value={draft.title}
-              onChange={(e) =>
-                edit({ title: e.target.value.replace(/\n/g, " ") })
-              }
+              onChange={(e) => {
+                titleAuto.current = false;
+                edit({ title: e.target.value.replace(/\n/g, " ") });
+              }}
               onKeyDown={(e) => {
                 const el = e.currentTarget;
                 if (
@@ -539,16 +584,20 @@ export function NoteEditor({
                 <Code2Icon />
                 {source ? t("notes.sourceDone") : t("notes.sourceEdit")}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setVersionsOpen(true)}>
-                <HistoryIcon />
-                {t("notes.versions")}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                render={<Link href={graphHref(locale, server)} />}
-              >
-                <NetworkIcon />
-                {t("notes.viewInGraph")}
-              </DropdownMenuItem>
+              {server.id ? (
+                <>
+                  <DropdownMenuItem onClick={() => setVersionsOpen(true)}>
+                    <HistoryIcon />
+                    {t("notes.versions")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    render={<Link href={graphHref(locale, server)} />}
+                  >
+                    <NetworkIcon />
+                    {t("notes.viewInGraph")}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
               <DropdownMenuSeparator />
               {/* Export (MH-212). The submenu renders its own items; each one
                   runs client-side except PDF, which posts to the print route. */}
@@ -702,7 +751,7 @@ export function NoteEditor({
           </div>
         )}
 
-        {!embedded ? (
+        {!embedded && server.id ? (
           <NoteLinksSection
             note={server}
             onOpenNote={(id) => onOpenNote?.(id)}
@@ -713,7 +762,7 @@ export function NoteEditor({
       {notMine ? (
         <ReportDialog
           targetKind="note"
-          targetId={note.id}
+          targetId={server.id}
           open={reportOpen}
           onOpenChange={setReportOpen}
         />
@@ -741,7 +790,7 @@ export function NoteEditor({
             <SheetTitle>{t("notes.versionsTitle")}</SheetTitle>
           </SheetHeader>
           <VersionList
-            id={note.id}
+            id={server.id}
             open={versionsOpen}
             current={server.version}
             onRestore={restore}
