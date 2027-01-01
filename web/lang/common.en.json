@@ -13,6 +13,7 @@
   "common.search": "Search",
   "common.loading": "Loading…",
   "common.refresh": "Refresh",
+  "common.pageError": "Something went wrong on this page. The rest of the app still works.",
   "common.retry": "Try again",
   "common.copied": "Copied",
   "common.copy": "Copy",
