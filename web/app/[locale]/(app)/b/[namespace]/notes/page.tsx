@@ -110,7 +110,17 @@ export default function NotesPage() {
   // Which pane the list column shows: the note list, or the spine-rooted tree.
   const [pane, setPane] = useState<"list" | "tree">("list");
   const [selected, setSelected] = useState<string | null>(null);
-  const [justCreated, setJustCreated] = useState<string | null>(null);
+  // "New note" opens an empty draft in the editor; the note is created on the server once
+  // something is written (a blank one is refused, and an abandoned draft should leave nothing).
+  // `createdId` is set once that first save happened, so the editor stays mounted while the
+  // URL and list move on to the real note.
+  const [draft, setDraft] = useState<{
+    key: number;
+    category: string;
+    tags: string[];
+    createdId?: string;
+  } | null>(null);
+  const draftKey = useRef<number | null>(null);
 
   // Deep links, read once from the URL (no Suspense boundary needed).
   useEffect(() => {
@@ -195,6 +205,10 @@ export default function NotesPage() {
   useEffect(() => setTabs(loadTabs(ns)), [ns]);
 
   const select = (id: string | null) => {
+    if (draft && id !== draft.createdId) {
+      draftKey.current = null;
+      setDraft(null);
+    }
     setSelected(id);
     setUrlParam("id", id);
     if (id) {
@@ -232,28 +246,57 @@ export default function NotesPage() {
     setUrlParam("category", sc.startsWith("nb:") ? sc.slice(3) : null);
   };
 
-  async function create(): Promise<string | null> {
-    try {
-      const category = scope.startsWith("nb:") ? scope.slice(3) : "";
-      const tag = scope.startsWith("tag:") ? scope.slice(4) : "";
-      const n = await notesApi.create(ns, {
-        ...(tag ? { tags: [tag] } : {}),
-        ...(category ? { category } : {}),
-      });
-      await mutate(`/api/notes/${encodeURIComponent(n.id)}`, n, {
+  function startDraft() {
+    const category = scope.startsWith("nb:") ? scope.slice(3) : "";
+    const tag = scope.startsWith("tag:") ? scope.slice(4) : "";
+    const key = Date.now();
+    draftKey.current = key;
+    setDraft({ key, category, tags: tag ? [tag] : [] });
+    setSelected(null);
+    setUrlParam("id", null);
+  }
+
+  // The draft's first save created the note: move the selection onto it without remounting.
+  const onDraftCreated = useCallback(
+    (n: Note) => {
+      void mutate(`/api/notes/${encodeURIComponent(n.id)}`, n, {
         revalidate: false,
       });
-      setJustCreated(n.id);
-      select(n.id);
       refreshList();
-      return n.id;
-    } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : t("common.networkError"),
-      );
-      return null;
-    }
-  }
+      if (draftKey.current === null) return; // left before the save landed: the note is just in the list
+      setDraft((d) => (d ? { ...d, createdId: n.id } : d));
+      setSelected(n.id);
+      setUrlParam("id", n.id);
+      setTabs(openTab(ns, { id: n.id, title: n.title, category: n.category }));
+    },
+    [mutate, refreshList, ns],
+  );
+
+  const draftNote = useMemo<Note | null>(
+    () =>
+      draft
+        ? {
+            id: "",
+            namespace: ns,
+            title: "",
+            body: "",
+            tags: draft.tags,
+            category: draft.category || undefined,
+            pinned: false,
+            archived: false,
+            source: "web",
+            version: 0,
+            chunks: 0,
+            indexed: true,
+            createdAt: "",
+            updatedAt: "",
+            deleted: false,
+          }
+        : null,
+    // Only a new draft (new key) is a new note; the created id must not rebuild it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [draft?.key, ns],
+  );
 
   const onSaved = useCallback(
     (n: Note) => {
@@ -329,7 +372,7 @@ export default function NotesPage() {
   );
 
   const newButton = (
-    <Button variant="primary" onClick={() => void create()}>
+    <Button variant="primary" onClick={startDraft}>
       <PlusIcon />
       {t("notes.new")}
     </Button>
@@ -385,7 +428,7 @@ export default function NotesPage() {
           <aside
             className={cn(
               "flex min-h-0 min-w-0 flex-col bg-nq-surface-soft lg:border-e lg:border-border",
-              selected && "hidden lg:flex",
+              (selected || draft) && "hidden lg:flex",
             )}
           >
             {pane === "tree" ? (
@@ -407,8 +450,8 @@ export default function NotesPage() {
                 activeId={selected}
                 onOpen={select}
                 onCreate={async () => {
-                  const id = await create();
-                  return id ? { id } : undefined;
+                  startDraft();
+                  return undefined;
                 }}
                 query={search}
                 onQueryChange={setSearch}
@@ -433,7 +476,7 @@ export default function NotesPage() {
           <section
             className={cn(
               "flex min-h-0 min-w-0 flex-col",
-              !selected && "hidden lg:flex",
+              !selected && !draft && "hidden lg:flex",
             )}
           >
             {/* Tabs (MH-218) sit above the pane and stay put while the note
@@ -449,7 +492,21 @@ export default function NotesPage() {
                 close: t("common.close"),
               }}
             />
-            {!selected ? (
+            {draftNote && (!draft?.createdId || draft.createdId === selected) ? (
+              <NoteEditor
+                key={draft!.key}
+                note={draftNote}
+                initialMode="write"
+                onSaved={onSaved}
+                onCreated={onDraftCreated}
+                onBack={() => select(null)}
+                onOpenNote={(id) => select(id)}
+                onDeleted={() => {
+                  select(null);
+                  refreshList();
+                }}
+              />
+            ) : !selected ? (
               <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
                 <p className="text-sm text-muted-foreground">
                   {t("notes.pickOne")}
@@ -482,9 +539,6 @@ export default function NotesPage() {
               <NoteEditor
                 key={current.data.id}
                 note={current.data}
-                initialMode={
-                  justCreated === current.data.id ? "write" : undefined
-                }
                 onSaved={onSaved}
                 onBack={() => select(null)}
                 onOpenNote={(id) => select(id)}

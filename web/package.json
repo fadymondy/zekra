@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start -p 3020",
     "typecheck": "tsc --noEmit",
-    "test": "node --test lib/**/*.test.ts"
+    "test": "node --test lib/**/*.test.ts && node --import ./test/register.mjs --test components/auth/*.test.ts"
   },
   "dependencies": {
     "@fadymondy/nasaq": "^1.1.0",

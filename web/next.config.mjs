@@ -34,7 +34,7 @@ const nextConfig = {
   // puppeteer-core and @sparticuz/chromium are already server-external by Next's default list.
   serverExternalPackages: ["puppeteer-core", "@sparticuz/chromium"],
   outputFileTracingIncludes: {
-    "/*": ["./assets/fonts/pdf/**/*", "./node_modules/@sparticuz/chromium/**/*", "./node_modules/follow-redirects/**/*", "./node_modules/tar-fs/**/*", "./content/site/**/*"],
+    "/*": ["./assets/fonts/pdf/**/*", "./node_modules/@sparticuz/chromium/**/*", "./node_modules/follow-redirects/**/*", "./node_modules/tar-fs/**/*", "./content/site/**/*", "./content/legal/**/*"],
   },
 
   // Media uploads (POST /api/media: video up to MEDIA_MAX_VIDEO_MB, 1 GB by default) pass

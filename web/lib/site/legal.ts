@@ -6,10 +6,8 @@ zekra.dev's legal pages: Privacy Policy, Terms of Service and "How to report con
 act". The texts are written by Reem (Legal) and live in content/legal/{doc}.{locale}.md, one file
 per language, the Arabic a twin of the English with the same section numbers.
 
-Two URLs serve each page, so every link already in the wild keeps working:
-  /{locale}/{doc}          the canonical page (mobile app, store listings, WinGet PrivacyUrl)
-  /{locale}/legal/{doc}    what the desktop app links to
-Both render the same page; /legal/{doc} names the canonical URL in <link rel="canonical">.
+The canonical page is /{locale}/{doc} (mobile app, store listings, WinGet PrivacyUrl). The desktop app
+links to /{locale}/legal/{doc}: the proxy redirects that alias (legal-alias.ts).
 */
 
 export const LEGAL_DOCS = ["privacy", "terms", "reporting"] as const

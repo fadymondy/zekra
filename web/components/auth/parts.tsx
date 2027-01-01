@@ -126,8 +126,17 @@ export function CodeInput({
   )
 }
 
+/** A failed submit, shown under the form's fields. Base UI's FieldError reads its Field root, so it
+ *  needs a Field of its own here: rendered bare it throws and unmounts the whole form. */
 export function ErrorLine({ error }: { error: string | null }) {
-  return error ? <FieldError>{error}</FieldError> : null
+  if (!error) return null
+  return (
+    <Field invalid>
+      <FieldError match role="alert">
+        {error}
+      </FieldError>
+    </Field>
+  )
 }
 
 export function Notice({ children }: { children: React.ReactNode }) {

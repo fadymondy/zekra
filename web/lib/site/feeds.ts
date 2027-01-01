@@ -16,7 +16,7 @@ const esc = (s: string) =>
 function paths(): { path: string; priority: number }[] {
   return [
     { path: "", priority: 1 },
-    // Only the canonical addresses; /legal/{doc} is the same page and names these as canonical.
+    // Only the canonical addresses; /legal/{doc} redirects to them.
     ...LEGAL_DOCS.map((d) => ({ path: `/${d}`, priority: 0.4 })),
     ...loadDocs().pages.map((p) => ({ path: `/docs${p.slug ? `/${p.slug}` : ""}`, priority: p.slug ? 0.7 : 0.8 })),
   ]

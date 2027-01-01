@@ -9,6 +9,7 @@ import {
 } from "@/lib/i18n-locale"
 import { SHARE_PAGE_CSP } from "@/lib/presentations/code-scene"
 import { APP_URL, SITE_LOCALES, SITE_URL, siteHosts } from "@/lib/site/config"
+import { legalAliasTarget } from "@/lib/site/legal-alias"
 
 // Set by the togo auth plugin on login/register (HttpOnly).
 const SESSION_COOKIE = "togo_session"
@@ -202,6 +203,15 @@ function siteProxy(request: NextRequest): NextResponse {
     url.pathname = `/${preferredSiteLocale(request)}${pathname === "/" ? "" : pathname}`
     url.searchParams.delete("site")
     return withFlag(NextResponse.redirect(url))
+  }
+
+  // The desktop app's /legal/{doc} links: privacy and terms to their canonical pages, reporting to contact.
+  const alias = legalAliasTarget(rest)
+  if (alias) {
+    const url = request.nextUrl.clone()
+    url.pathname = `/${locale}${alias}`
+    url.search = ""
+    return withFlag(NextResponse.redirect(url, 308))
   }
 
   const response = rewrite(`/zsite/${locale}${rest === "/" ? "" : rest.replace(/\/$/, "")}`, locale)

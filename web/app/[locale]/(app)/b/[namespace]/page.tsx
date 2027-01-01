@@ -347,7 +347,7 @@ export default function BrainOverviewPage() {
           </div>
         </Panel>
 
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <Panel
             className="lg:col-span-2"
             title={t("overview.ask.title", { brain: "⁨" + ns + "⁩" })}
@@ -420,7 +420,7 @@ export default function BrainOverviewPage() {
           </Panel>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <RecentNotes ns={ns} base={base} />
           <Panel title={t("overview.recentActivity")} action={<ViewAll href={`${base}/activity`} />}>
             {activity.error ? (

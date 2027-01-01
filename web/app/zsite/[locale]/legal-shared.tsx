@@ -7,7 +7,7 @@ import { landing } from "@/lib/site/landing"
 import { isLegalDoc, LEGAL_LABEL, legalSummary, loadLegal } from "@/lib/site/legal"
 import { sitePageMeta } from "@/lib/site/seo"
 
-/** Metadata for /{locale}/{doc} and /{locale}/legal/{doc}: the canonical URL is always /{locale}/{doc}. */
+/** Metadata for /{locale}/{doc}. */
 export function legalMetadata(locale: string, doc: string): Metadata {
   if (!isLegalDoc(doc) || !(SITE_LOCALES as readonly string[]).includes(locale)) return {}
   const text = loadLegal(doc, locale)
