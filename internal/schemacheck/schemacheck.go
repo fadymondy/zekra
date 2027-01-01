@@ -527,9 +527,13 @@ type Checker struct {
 	mu     sync.Mutex
 	good   Result    // the last result a successful read produced
 	goodAt time.Time // when (zero = never)
-	ans    Result    // the answer given for the current TTL window
+	ans    Result    // the answer given for the current window
 	err    error
-	at     time.Time
+	until  time.Time // the answer above is reused until then (zero = no answer yet)
+
+	// seams for tests: a clock, and the catalog read
+	now   func() time.Time
+	check func(context.Context, *sql.DB, []Table) (Result, error)
 }
 
 // NewChecker builds a Checker for the given schema files.
@@ -538,9 +542,11 @@ func NewChecker(db *sql.DB, sources ...Source) *Checker {
 }
 
 // Status returns the answer for now. A read that fails is an error ("could not verify"), never a
-// pass: the only exception is a last good result younger than MaxStale (the database restarting for
-// a minute must not flap the health check), which stands in until then. With no good result yet, or
-// an old one, the error is returned and the caller must treat the schema as unverified.
+// pass: the only exception is a last good result that is no older than MaxStale, which stands in
+// until that age is reached. The cap applies to the cached answer too: a fallback is reused for the
+// TTL only up to goodAt+MaxStale, so a persistent failure never keeps a "healthy" answer longer than
+// MaxStale after the last successful read. With no good result yet, or an old one, the error is
+// returned and the caller must treat the schema as unverified.
 func (c *Checker) Status(ctx context.Context) (Result, error) {
 	ttl := c.TTL
 	if ttl <= 0 {
@@ -550,22 +556,34 @@ func (c *Checker) Status(ctx context.Context) (Result, error) {
 	if stale <= 0 {
 		stale = 2 * time.Minute
 	}
+	now := time.Now
+	if c.now != nil {
+		now = c.now
+	}
+	check := Check
+	if c.check != nil {
+		check = c.check
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.at.IsZero() && time.Since(c.at) < ttl {
+	if !c.until.IsZero() && now().Before(c.until) {
 		return c.ans, c.err
 	}
 	// A caller that gives up (a probe that times out) must not poison the cached answer for the others.
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	res, err := Check(cctx, c.DB, c.Want)
-	c.at = time.Now()
+	res, err := check(cctx, c.DB, c.Want)
+	at := now()
+	c.until = at.Add(ttl)
 	switch {
 	case err == nil:
-		c.good, c.goodAt = res, c.at
+		c.good, c.goodAt = res, at
 		c.ans, c.err = res, nil
-	case !c.goodAt.IsZero() && c.at.Sub(c.goodAt) <= stale:
+	case !c.goodAt.IsZero() && at.Sub(c.goodAt) <= stale:
 		c.ans, c.err = c.good, nil
+		if limit := c.goodAt.Add(stale); limit.Before(c.until) {
+			c.until = limit // never reuse the fallback past the age it is allowed to have
+		}
 	default:
 		c.ans, c.err = Result{}, err
 	}
