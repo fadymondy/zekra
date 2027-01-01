@@ -14,6 +14,7 @@
   "common.search": "Buscar",
   "common.loading": "Carregando…",
   "common.refresh": "Atualizar",
+  "common.pageError": "Algo deu errado nesta página. O resto do aplicativo continua funcionando.",
   "common.retry": "Tentar de novo",
   "common.copied": "Copiado",
   "common.copy": "Copiar",

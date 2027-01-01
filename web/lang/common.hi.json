@@ -14,6 +14,7 @@
   "common.search": "खोजें",
   "common.loading": "लोड हो रहा है…",
   "common.refresh": "रीफ़्रेश करें",
+  "common.pageError": "इस पेज पर कुछ गड़बड़ हो गई। ऐप का बाकी हिस्सा अब भी काम करता है।",
   "common.retry": "फिर कोशिश करें",
   "common.copied": "कॉपी हो गया",
   "common.copy": "कॉपी करें",

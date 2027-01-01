@@ -14,6 +14,7 @@
   "common.search": "Поиск",
   "common.loading": "Загрузка…",
   "common.refresh": "Обновить",
+  "common.pageError": "На этой странице произошла ошибка. Остальная часть приложения работает.",
   "common.retry": "Повторить",
   "common.copied": "Скопировано",
   "common.copy": "Копировать",
