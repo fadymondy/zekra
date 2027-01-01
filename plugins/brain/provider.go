@@ -92,3 +92,7 @@ func PublicPreflight(next http.Handler) http.Handler { return ib.PublicPreflight
 // one, the error's kind and SQLSTATE, without user data). Register it after the other middleware so the
 // handlers see its writer.
 func ErrorLog(k *togo.Kernel) { k.UseMiddleware(errlog.Middleware(k.Log)) }
+
+// ErrorLogAllow sets the table and column names the 5xx log may name: the names the server's own
+// embedded schema files create. Any other table or column is left out of the log line.
+func ErrorLogAllow(names []string) { errlog.AllowIdentifiers(names) }
