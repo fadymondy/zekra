@@ -86,7 +86,7 @@ export default function BrainMediaPage() {
 
         <Panel title={t("media.upload")} hint={t("media.uploadHint")}>
           <div className="flex flex-col gap-3">
-            <Dropzone accept={MEDIA_ACCEPT} onFiles={onFiles} onReject={(r) => r.length && toast.error(t("media.rejected", { n: formatNumber(r.length) }))} />
+            <Dropzone className="[&>span]:max-w-full [&>span]:[overflow-wrap:anywhere]" accept={MEDIA_ACCEPT} onFiles={onFiles} onReject={(r) => r.length && toast.error(t("media.rejected", { n: formatNumber(r.length) }))} />
             <UploadList items={uploads} onRetry={(it) => void send(it)} onRemove={(it) => setUploads((u) => u.filter((x) => x.id !== it.id))} />
           </div>
         </Panel>

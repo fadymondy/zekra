@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
+import { legalAliasTarget } from "./legal-alias.ts"
 import { countMarkers, isLegalDoc, LEGAL_DOCS, legalSummary, loadLegal } from "./legal.ts"
 
 /* The legal texts ship with the site: every doc exists in both languages as a twin (same section numbers). */
@@ -43,5 +44,20 @@ describe("legal pages", () => {
   it("summarises the first real paragraph, not the 'Last updated' line", () => {
     const s = legalSummary("Last updated: today\n\nThis is the **policy** for [everyone](https://x.y).\n\nSecond.")
     assert.equal(s, "This is the policy for everyone.")
+  })
+})
+
+describe("the /legal/{doc} alias the desktop app opens", () => {
+  it("sends privacy and terms to their canonical pages", () => {
+    assert.equal(legalAliasTarget("/legal/privacy"), "/privacy")
+    assert.equal(legalAliasTarget("/legal/terms"), "/terms")
+    assert.equal(legalAliasTarget("/legal/terms/"), "/terms")
+  })
+  it("sends reporting to the contact page", () => {
+    assert.equal(legalAliasTarget("/legal/reporting"), "/contact")
+  })
+  it("leaves every other path alone", () => {
+    for (const p of ["/privacy", "/legal", "/legal/", "/legal/other", "/legal/privacy/extra", "/docs/legal/privacy", ""])
+      assert.equal(legalAliasTarget(p), null, p)
   })
 })
