@@ -294,6 +294,13 @@ func requireEntityType(ctx context.Context, q querier, ns, typ string, create bo
 	if err := ensureNoteOntology(ctx, q, ns); err != nil {
 		return err
 	}
+	// "concept" is the vocabulary's own default (a wikilink to a new name registers it the same way).
+	// Using it, by default or by name, must not need create_type: on a new brain the documented
+	// minimum call (namespace + name) would otherwise fail on a type the caller never chose.
+	// Every other unknown type still needs the explicit opt-in.
+	if typ == defaultLinkType {
+		create = true
+	}
 	ok, err := entityTypeExists(ctx, q, ns, typ)
 	if err != nil || ok {
 		return err
