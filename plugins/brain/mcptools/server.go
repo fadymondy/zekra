@@ -106,9 +106,17 @@ func (s *Server) Handle(ctx context.Context, req *Request) *Response {
 				"message": p.Name + " is not available to this connection",
 			}}, true))
 		}
+		// "arguments" is an object, or absent. A decode error used to be ignored, so an array or a
+		// string reached the tool as "no arguments" and 12 of 84 tools answered success. JSON null
+		// is read as absent (clients send it for tools with no parameters).
 		args := map[string]any{}
 		if len(p.Arguments) > 0 {
-			_ = json.Unmarshal(p.Arguments, &args)
+			if err := json.Unmarshal(p.Arguments, &args); err != nil {
+				return fail(-32602, "invalid params: tool arguments must be a JSON object")
+			}
+			if args == nil { // JSON null
+				args = map[string]any{}
+			}
 		}
 		if s.DefaultNamespace != "" {
 			if v, ok := args["namespace"]; !ok || v == nil || v == "" {
