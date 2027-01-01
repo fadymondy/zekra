@@ -31,6 +31,7 @@ import (
 	braincognee "github.com/togo-framework/brain-cognee"
 
 	accountschema "github.com/fadymondy/zekra/internal/account/schema"
+	circlexoschema "github.com/fadymondy/zekra/internal/circlexo"
 )
 
 func main() {
@@ -60,6 +61,10 @@ func main() {
 		// Account tables first (zekra_auth via search_path; independent of BM25).
 		must(accountschema.Migrate(ctx, db), "apply account schema")
 		fmt.Println("✓ account schema applied")
+		// The CircleXO hub tables (internal/circlexo/schema.sql), like cmd/migrate: the schema check
+		// (and /api/health) expects them on every install, even with the integration off.
+		must(circlexoschema.Migrate(ctx, db), "apply circlexo schema")
+		fmt.Println("✓ circlexo schema applied")
 		if err := brain.Migrate(ctx, db); err != nil {
 			if errors.Is(err, brain.ErrBM25Skipped) {
 				fmt.Println("✓ schema applied")
