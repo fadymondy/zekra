@@ -313,7 +313,8 @@ func runSchemaCheck() int {
 	}
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "schema-check:", err)
+		// not err itself: a driver error can quote the connection string
+		fmt.Fprintln(os.Stderr, "schema-check: cannot open the database connection (check DATABASE_URL)")
 		return 2
 	}
 	defer db.Close()
@@ -321,7 +322,8 @@ func runSchemaCheck() int {
 	defer cancel()
 	res, err := schemacheck.Check(ctx, db, schemacheck.Expected(server.SchemaSources()...))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "schema-check:", err)
+		// a *schemacheck.Error: stage and kind only, no driver text
+		fmt.Fprintln(os.Stderr, "schema-check: could not verify:", err)
 		return 2
 	}
 	if !res.Behind() {

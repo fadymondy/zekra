@@ -38,10 +38,11 @@ change that touches `plugins/brain/internal/brain/schema.sql`,
 3. Apply the delta (`zekractl migrate` is idempotent, or apply the diff with
    `psql -v ON_ERROR_STOP=1 -1`).
 4. **Check it with the new image, before the new binary takes traffic:**
-   `docker run --rm -e DATABASE_URL=... <new-image> /app/zekra schema-check`
-   (exit 0 = every table and column the binary's schema files create exists; exit 1 lists what
-   is missing; exit 2 = it could not look).
-5. Only then deploy the new binary.
+   `docker run --rm -e DATABASE_URL=... <new-image> schema-check`
+   (the image's entrypoint is `/app/zekra`, so the argument is just `schema-check`; exit 0 = every
+   table and column the binary's schema files create exists; exit 1 lists what is missing;
+   exit 2 = it could not look. Names in the output are schema names, never row data).
+5. Only then deploy the new binary (merge to `main`: see "How the live deploy works" below).
 
 If the application role does not own every table (for example, some were created by
 `postgres`), apply changes to those tables as their owner.
@@ -50,17 +51,59 @@ The binary also checks itself, so a skipped step is loud instead of silent:
 
 - At boot it compares the database with its own schema files and logs
   `DATABASE SCHEMA IS BEHIND THIS BINARY` plus one `schema gap` line per missing table or column.
-- `GET /api/health` answers **503** `{"status":"schema_behind",...}` until the schema is applied
-  (200 with `"schema":"ok"` otherwise). The number of gaps is public, the names are not.
-  A catalog that cannot be read for a moment does not flip it.
+- `GET /api/health` answers **200 only when the catalog was read and nothing is missing**
+  (`"schema":"ok"`). **503** `schema_behind` while the schema is behind (the number of gaps is public,
+  the names are not); **503** `schema_unverified` when the catalog cannot be read, because "could not
+  look" is not "healthy". A database that restarts for up to two minutes does not flip it: the last
+  good result stands in for that long.
+- The check resolves each table the way PostgreSQL does for the application's own connection: on one
+  connection, through its effective `search_path`, with no fallback to `public`. A same-named table in
+  a schema the application cannot reach does not pass.
 - `ZEKRA_SCHEMA_CHECK` = `warn` (default: the two above), `fail` (also exit 1 at boot, for a platform
   that only looks at whether the process started) or `off`.
 - The image has a `HEALTHCHECK` that calls `/app/zekra healthcheck`, so `docker ps` shows `unhealthy`.
 - The check covers tables and columns. Indexes, constraints and functions are not compared: diff those
   by hand in step 1.
 
-Every 5xx the brain handlers produce is logged (`request failed`, with method, route, status and a
-cause that carries the SQLSTATE and the table/column names, never user data).
+Every 5xx the brain handlers produce is logged (`request failed`) with **method** (standard methods
+only), **route template** (`/api/notes/{id}`, never the request path or query), **status** and a
+**typed cause**: the SQLSTATE, a table or column name only if it is in the server's own schema files,
+or a fixed kind. Error message text, Postgres message/detail/constraint names and wrapped-error text are
+never logged. `plugins/brain/internal/errlog` holds the boundary and its regression tests; widen it only
+with a test that shows the new field cannot carry user data.
+
+## How the live deploy works (Hosbah) and what enforces the order
+
+Production runs on the Hosbah PaaS (LXC CT109, Docker). Two Hosbah apps build from this repo's `main`:
+`zekra-api` (`/Dockerfile`, port 8080, health check `GET /api/health` within 60 s) and `zekra-console`
+(the Next app, health check `/en/login`). A push to `main` auto-deploys both. For one app the agent does:
+
+1. **build** the image from `<checkout>/Dockerfile` (`docker buildx build`); failure leaves the live release as is;
+2. **release command**: none is configured today (no `hosbah.toml` in the repo, no release step in the
+   app's deploy config);
+3. **start** the new container next to the live one, with the app's environment (same `DATABASE_URL`);
+4. **health gate**: poll `GET /api/health` on the new container until it answers **2xx**, at most
+   `healthcheck_timeout` seconds. On a non-2xx, a timeout or an exited container the new container is
+   removed and *the live release stays untouched*;
+5. **switch traffic** (the app's route) to the new container, keep the previous release for rollback.
+
+So the schema is enforced **per candidate, before it takes traffic**, by step 4: the candidate's own
+`/api/health` compares the production database with the candidate's own embedded schema files and
+answers 503 (`schema_behind` / `schema_unverified`) until it is right. It is the same code as
+`zekra schema-check`, reached over HTTP instead of by exit code. Nothing applies the schema: a PR that
+changes a `schema.sql` file fails its own deploy (safely, visibly, live untouched) until the schema
+has been applied by hand (steps 1-3 above). Merge order for such a PR: **apply schema, run the
+candidate's `schema-check` against production, then merge.**
+
+What this does not do: it does not protect the console (its gate checks `/en/login`), and it does not run when the app is deployed some
+other way than the Hosbah agent (for example a hand `docker run`); there, run step 4 yourself.
+
+**If an explicit pre-start release step is wanted** (a `schema-check` run in the new image before the
+container starts), two things stand in the way, so it is a platform decision, not a one-line change:
+Hosbah runs a release command as `docker run --entrypoint /bin/sh <image> -c "<cmd>"`, and the API image
+is distroless (no shell); and `hosbah.toml` is read from the repository root, so a `release` key would
+also apply to `zekra-console`, whose image has no `/app/zekra`. The health gate already blocks the
+swap on the same check; adding the release step only moves the failure a few seconds earlier.
 
 ## Configuration
 

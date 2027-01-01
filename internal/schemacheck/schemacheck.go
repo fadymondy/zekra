@@ -17,12 +17,16 @@ package schemacheck
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"net"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Source is one embedded schema file.
@@ -195,12 +199,40 @@ func unquote(s string) string {
 	return strings.ToLower(s)
 }
 
+// splitName splits "schema.name" (each part bare or "quoted", optional spaces around the dot).
+// A dot inside a quoted part is part of the name.
 func splitName(s string) (schema, name string) {
-	parts := strings.SplitN(s, ".", 2)
-	if len(parts) == 2 {
-		return unquote(parts[0]), unquote(parts[1])
+	s = strings.TrimSpace(s)
+	first, rest := takeIdent(s)
+	rest = strings.TrimSpace(rest)
+	if strings.HasPrefix(rest, ".") {
+		second, _ := takeIdent(strings.TrimSpace(rest[1:]))
+		return unquote(first), unquote(second)
 	}
-	return "", unquote(parts[0])
+	return "", unquote(first)
+}
+
+// takeIdent returns the identifier at the start of s (with its quotes) and what follows it.
+func takeIdent(s string) (ident, rest string) {
+	if s == "" {
+		return "", ""
+	}
+	if s[0] == '"' {
+		for i := 1; i < len(s); i++ {
+			if s[i] == '"' {
+				if i+1 < len(s) && s[i+1] == '"' { // "" is a quote inside the name
+					i++
+					continue
+				}
+				return s[:i+1], s[i+1:]
+			}
+		}
+		return s, ""
+	}
+	if i := strings.IndexAny(s, ". \t\r\n("); i >= 0 {
+		return s[:i], s[i:]
+	}
+	return s, ""
 }
 
 func appendUnique(list []string, s string) []string {
@@ -362,58 +394,111 @@ func splitTop(s string, sep byte) []string {
 
 // ---- comparing -------------------------------------------------------------------------------
 
-// Check compares the expected tables with the database, as the connection sees it (its search_path
-// decides where an unqualified name lives, exactly as it does for the application's own queries).
+// Error is what a failed check reports: the stage that failed and a fixed kind, never the driver's
+// message. Those messages can carry host names, role names and statement text, and this error ends
+// up in logs, in `zekra schema-check` output and in a health response's neighbourhood.
+type Error struct {
+	Stage string // "connect" or "catalog"
+	Kind  string // "timeout", "canceled", "dns", "network", "unreachable", "sqlstate" or "error"
+	Code  string // the SQLSTATE when Kind is "sqlstate"
+}
+
+func (e *Error) Error() string {
+	if e.Code != "" {
+		return fmt.Sprintf("schemacheck: %s failed (%s %s)", e.Stage, e.Kind, e.Code)
+	}
+	return fmt.Sprintf("schemacheck: %s failed (%s)", e.Stage, e.Kind)
+}
+
+func wrap(stage string, err error) *Error {
+	e := &Error{Stage: stage, Kind: "error"}
+	var pg *pgconn.PgError
+	var ne net.Error
+	var dns *net.DNSError
+	var ce *pgconn.ConnectError
+	switch {
+	case errors.As(err, &pg):
+		e.Kind, e.Code = "sqlstate", pg.Code
+	case errors.Is(err, context.DeadlineExceeded):
+		e.Kind = "timeout"
+	case errors.Is(err, context.Canceled):
+		e.Kind = "canceled"
+	case errors.As(err, &dns):
+		e.Kind = "dns"
+	case errors.As(err, &ne):
+		e.Kind = "network"
+	case errors.As(err, &ce):
+		e.Kind = "unreachable"
+	}
+	return e
+}
+
+// Check compares the expected tables with the database the way the application's own queries see
+// it: on ONE connection, each name is resolved by PostgreSQL itself (to_regclass), so an unqualified
+// name lives where that connection's search_path puts it, and a schema-qualified name where it says.
+// There is no fallback to "public": a same-named table in a schema the search_path does not reach
+// cannot make the check pass, because the application's queries cannot reach it either.
+// Any error reading the catalog is returned (as *Error); a partial answer is never a pass.
 func Check(ctx context.Context, db *sql.DB, want []Table) (Result, error) {
 	res := Result{CheckedAt: time.Now()}
 	if len(want) == 0 {
 		return res, nil
 	}
-	names := make([]string, 0, len(want))
-	for _, t := range want {
-		names = append(names, t.Name)
-	}
-	rows, err := db.QueryContext(ctx, `
-		SELECT n.nspname, c.relname, a.attname
-		  FROM pg_attribute a
-		  JOIN pg_class c ON c.oid = a.attrelid
-		  JOIN pg_namespace n ON n.oid = c.relnamespace
-		 WHERE a.attnum > 0 AND NOT a.attisdropped
-		   AND c.relkind IN ('r','p')
-		   AND c.relname = ANY($1::text[])
-		   AND (n.nspname = ANY(current_schemas(false)) OR n.nspname = 'public')`, names)
+	conn, err := db.Conn(ctx)
 	if err != nil {
-		return res, fmt.Errorf("schemacheck: reading the catalog: %w", err)
+		return res, wrap("connect", err)
+	}
+	defer conn.Close()
+
+	names := make([]string, len(want))
+	for i, t := range want {
+		names[i] = quoteIdent(t.Name)
+		if t.Schema != "" {
+			names[i] = quoteIdent(t.Schema) + "." + names[i]
+		}
+	}
+	// One statement, one snapshot: each wanted name -> the table it resolves to (NULL relkind when
+	// nothing, or something that is not a table, is found) -> its live columns.
+	rows, err := conn.QueryContext(ctx, `
+		SELECT w.n, c.relkind::text, a.attname::text
+		  FROM unnest($1::text[]) AS w(n)
+		  LEFT JOIN pg_class c ON c.oid = to_regclass(w.n) AND c.relkind IN ('r','p')
+		  LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped`, names)
+	if err != nil {
+		return res, wrap("catalog", err)
 	}
 	defer rows.Close()
-	have := map[string]map[string]map[string]bool{} // relname -> schema -> set of columns
+	isTable := map[string]bool{}
+	cols := map[string]map[string]bool{}
 	for rows.Next() {
-		var sch, rel, col string
-		if err := rows.Scan(&sch, &rel, &col); err != nil {
-			return res, fmt.Errorf("schemacheck: %w", err)
+		var n string
+		var kind, col sql.NullString
+		if err := rows.Scan(&n, &kind, &col); err != nil {
+			return res, wrap("catalog", err)
 		}
-		if have[rel] == nil {
-			have[rel] = map[string]map[string]bool{}
+		if !kind.Valid {
+			continue
 		}
-		if have[rel][sch] == nil {
-			have[rel][sch] = map[string]bool{}
+		isTable[n] = true
+		if cols[n] == nil {
+			cols[n] = map[string]bool{}
 		}
-		have[rel][sch][col] = true
+		if col.Valid {
+			cols[n][col.String] = true
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return res, fmt.Errorf("schemacheck: %w", err)
+		return res, wrap("catalog", err)
 	}
-	search := currentSchemas(ctx, db)
-	for _, t := range want {
+	for i, t := range want {
 		res.Checked++
-		cols := findColumns(have[t.Name], t.Schema, search)
-		if cols == nil {
+		if !isTable[names[i]] {
 			res.Gaps = append(res.Gaps, Gap{Table: t.String(), TableMissing: true, Source: t.Source})
 			continue
 		}
 		var missing []string
 		for _, c := range t.Columns {
-			if !cols[c] {
+			if !cols[names[i]][c] {
 				missing = append(missing, c)
 			}
 		}
@@ -425,52 +510,26 @@ func Check(ctx context.Context, db *sql.DB, want []Table) (Result, error) {
 	return res, nil
 }
 
-// findColumns picks the schema the application would resolve the table to: the named one, or the
-// first search_path entry that has it.
-func findColumns(bySchema map[string]map[string]bool, schema string, search []string) map[string]bool {
-	if len(bySchema) == 0 {
-		return nil
-	}
-	if schema != "" {
-		return bySchema[schema]
-	}
-	for _, s := range search {
-		if c, ok := bySchema[s]; ok {
-			return c
-		}
-	}
-	return bySchema["public"]
-}
-
-func currentSchemas(ctx context.Context, db *sql.DB) []string {
-	rows, err := db.QueryContext(ctx, `SELECT unnest(current_schemas(false))`)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var s string
-		if rows.Scan(&s) == nil {
-			out = append(out, s)
-		}
-	}
-	return out
-}
+// quoteIdent quotes one identifier exactly (the parser keeps a name's real case: folded when it was
+// written bare, as written when it was quoted).
+func quoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
 
 // ---- the checker the server keeps -----------------------------------------------------------
 
 // Checker runs Check against one database and caches the answer briefly, so /api/health can be
 // polled often without a catalog query each time.
 type Checker struct {
-	DB   *sql.DB
-	Want []Table
-	TTL  time.Duration // how long a result is reused; 0 = 30s
+	DB       *sql.DB
+	Want     []Table
+	TTL      time.Duration // how long an answer is reused; 0 = 30s
+	MaxStale time.Duration // how long the last GOOD result may stand in for a failed read; 0 = 2m
 
-	mu   sync.Mutex
-	last Result
-	err  error
-	at   time.Time
+	mu     sync.Mutex
+	good   Result    // the last result a successful read produced
+	goodAt time.Time // when (zero = never)
+	ans    Result    // the answer given for the current TTL window
+	err    error
+	at     time.Time
 }
 
 // NewChecker builds a Checker for the given schema files.
@@ -478,28 +537,39 @@ func NewChecker(db *sql.DB, sources ...Source) *Checker {
 	return &Checker{DB: db, Want: Expected(sources...)}
 }
 
-// Status returns the cached result, refreshing it when it is older than TTL. A database error is
-// returned as err with the previous result kept: the caller decides what an unreadable catalog means.
+// Status returns the answer for now. A read that fails is an error ("could not verify"), never a
+// pass: the only exception is a last good result younger than MaxStale (the database restarting for
+// a minute must not flap the health check), which stands in until then. With no good result yet, or
+// an old one, the error is returned and the caller must treat the schema as unverified.
 func (c *Checker) Status(ctx context.Context) (Result, error) {
 	ttl := c.TTL
 	if ttl <= 0 {
 		ttl = 30 * time.Second
 	}
+	stale := c.MaxStale
+	if stale <= 0 {
+		stale = 2 * time.Minute
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.at.IsZero() && time.Since(c.at) < ttl {
-		return c.last, c.err
+		return c.ans, c.err
 	}
-	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	// A caller that gives up (a probe that times out) must not poison the cached answer for the others.
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	res, err := Check(cctx, c.DB, c.Want)
 	c.at = time.Now()
-	if err != nil {
-		c.err = err
-		return c.last, err // keep the last good result
+	switch {
+	case err == nil:
+		c.good, c.goodAt = res, c.at
+		c.ans, c.err = res, nil
+	case !c.goodAt.IsZero() && c.at.Sub(c.goodAt) <= stale:
+		c.ans, c.err = c.good, nil
+	default:
+		c.ans, c.err = Result{}, err
 	}
-	c.last, c.err = res, nil
-	return res, nil
+	return c.ans, c.err
 }
 
 // addsNonColumn reports an "ADD CONSTRAINT / PRIMARY KEY / UNIQUE / CHECK / FOREIGN KEY" clause.
