@@ -30,16 +30,37 @@ console origin, and look for boot errors in the API log.
 
 **The API does not migrate its database at boot.** A binary that reads a new column
 will fail every query that touches it until the schema exists. So before deploying a
-change that touches `plugins/brain/internal/brain/schema.sql`:
+change that touches `plugins/brain/internal/brain/schema.sql`,
+`internal/account/schema/schema.sql` or `internal/circlexo/schema.sql`:
 
-1. Diff `schema.sql` against the commit that is live.
-2. Take a backup (`pg_dump -Fc`).
+1. Diff the schema files against the commit that is live.
+2. Take a backup (`pg_dump -Fc`, and check it with `pg_restore --list`).
 3. Apply the delta (`zekractl migrate` is idempotent, or apply the diff with
    `psql -v ON_ERROR_STOP=1 -1`).
-4. Only then deploy the new binary.
+4. **Check it with the new image, before the new binary takes traffic:**
+   `docker run --rm -e DATABASE_URL=... <new-image> /app/zekra schema-check`
+   (exit 0 = every table and column the binary's schema files create exists; exit 1 lists what
+   is missing; exit 2 = it could not look).
+5. Only then deploy the new binary.
 
 If the application role does not own every table (for example, some were created by
 `postgres`), apply changes to those tables as their owner.
+
+The binary also checks itself, so a skipped step is loud instead of silent:
+
+- At boot it compares the database with its own schema files and logs
+  `DATABASE SCHEMA IS BEHIND THIS BINARY` plus one `schema gap` line per missing table or column.
+- `GET /api/health` answers **503** `{"status":"schema_behind",...}` until the schema is applied
+  (200 with `"schema":"ok"` otherwise). The number of gaps is public, the names are not.
+  A catalog that cannot be read for a moment does not flip it.
+- `ZEKRA_SCHEMA_CHECK` = `warn` (default: the two above), `fail` (also exit 1 at boot, for a platform
+  that only looks at whether the process started) or `off`.
+- The image has a `HEALTHCHECK` that calls `/app/zekra healthcheck`, so `docker ps` shows `unhealthy`.
+- The check covers tables and columns. Indexes, constraints and functions are not compared: diff those
+  by hand in step 1.
+
+Every 5xx the brain handlers produce is logged (`request failed`, with method, route, status and a
+cause that carries the SQLSTATE and the table/column names, never user data).
 
 ## Configuration
 

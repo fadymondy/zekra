@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	feedback "github.com/fadymondy/zekra/internal/mahaamfeedback"
+	"github.com/fadymondy/zekra/internal/schemacheck"
 	"github.com/fadymondy/zekra/internal/server"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"net"
@@ -153,12 +154,28 @@ func main() {
 		return
 	}
 
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "schema-check":
+			os.Exit(runSchemaCheck())
+		case "healthcheck":
+			os.Exit(runHealthcheck())
+		}
+	}
+
 	ensureAuthSecret()
 	waitForDatabase()
 
 	a := server.Boot()
 	defer a.Kernel.Close()
 	k := a.Kernel
+	// Schema before binary (DEPLOY.md): say at once, in the log, when the database lacks something this
+	// binary's schema files create. ZEKRA_SCHEMA_CHECK=fail also stops the process here.
+	if server.CheckSchemaAtBoot(context.Background(), k.Log) {
+		k.Log.Error("refusing to start: ZEKRA_SCHEMA_CHECK=fail and the schema is behind")
+		k.Close()
+		os.Exit(1)
+	}
 	// Mahaam Feedback: a panic in any handler is filed as an issue in the Zekra project on
 	// Mahaam (MAHAAM_URL, MAHAAM_FEEDBACK_KEY, MAHAAM_APP_URL). Off when the key is unset.
 	if fb := feedback.New(feedback.Config{}); fb.Enabled() {
@@ -283,4 +300,60 @@ func extractHostPort(dsn string) string {
 		port = "5432"
 	}
 	return host + ":" + port
+}
+
+// runSchemaCheck is `zekra schema-check`: compare DATABASE_URL's database with the schema files this
+// binary ships, print what is missing (names only), exit 1 if anything is, 2 if it could not look.
+// Run it with the NEW image against the production database before the new binary goes live.
+func runSchemaCheck() int {
+	dsn := readinessDSN()
+	if dsn == "" {
+		fmt.Fprintln(os.Stderr, "schema-check: DATABASE_URL is not set")
+		return 2
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "schema-check:", err)
+		return 2
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	res, err := schemacheck.Check(ctx, db, schemacheck.Expected(server.SchemaSources()...))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "schema-check:", err)
+		return 2
+	}
+	if !res.Behind() {
+		fmt.Printf("schema ok: %d tables checked\n", res.Checked)
+		return 0
+	}
+	fmt.Printf("SCHEMA BEHIND this binary: %d missing (apply the schema first, DEPLOY.md)\n", res.Count())
+	for _, l := range res.Lines() {
+		fmt.Println("  " + l)
+	}
+	return 1
+}
+
+// runHealthcheck is `zekra healthcheck` (the image has no curl): GET /api/health on the local port.
+func runHealthcheck() int {
+	addr := os.Getenv("ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+	if strings.HasPrefix(addr, ":") {
+		addr = "127.0.0.1" + addr
+	}
+	c := http.Client{Timeout: 5 * time.Second}
+	resp, err := c.Get("http://" + addr + "/api/health")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "healthcheck:", err)
+		return 1
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintln(os.Stderr, "healthcheck: /api/health answered", resp.StatusCode)
+		return 1
+	}
+	return 0
 }
