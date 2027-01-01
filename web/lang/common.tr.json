@@ -14,6 +14,7 @@
   "common.search": "Ara",
   "common.loading": "Yükleniyor…",
   "common.refresh": "Yenile",
+  "common.pageError": "Bu sayfada bir şeyler ters gitti. Uygulamanın geri kalanı çalışmaya devam ediyor.",
   "common.retry": "Tekrar dene",
   "common.copied": "Kopyalandı",
   "common.copy": "Kopyala",

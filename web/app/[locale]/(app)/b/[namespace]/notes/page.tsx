@@ -414,7 +414,8 @@ export default function NotesPage() {
                 onQueryChange={setSearch}
                 scope={scope}
                 onScopeChange={pickScope}
-                loading={!pages}
+                // An error with no page loaded must show the error: NotesView prefers `loading` over `error`.
+                loading={!pages && !list.error}
                 error={
                   list.error ? <ErrorState error={list.error} /> : undefined
                 }

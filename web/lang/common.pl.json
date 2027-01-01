@@ -14,6 +14,7 @@
   "common.search": "Szukaj",
   "common.loading": "Ładowanie…",
   "common.refresh": "Odśwież",
+  "common.pageError": "Coś poszło nie tak na tej stronie. Reszta aplikacji nadal działa.",
   "common.retry": "Spróbuj ponownie",
   "common.copied": "Skopiowano",
   "common.copy": "Kopiuj",

@@ -13,6 +13,7 @@ import (
 	"github.com/togo-framework/togo"
 
 	ib "github.com/togo-framework/brain/internal/brain"
+	"github.com/togo-framework/brain/internal/errlog"
 )
 
 // Provider interfaces (aliases to the internal contract).
@@ -86,3 +87,12 @@ func UnadoptedNamespaces(ctx context.Context, db *sql.DB) ([]string, error) {
 // PublicPreflight answers CORS preflights for the public MCP and OAuth endpoints. Register it
 // with Kernel.UseMiddleware ahead of any CORS middleware (MH-459).
 func PublicPreflight(next http.Handler) http.Handler { return ib.PublicPreflight(next) }
+
+// ErrorLog logs every 5xx response with its cause (method, route, status; for the handlers that record
+// one, the error's kind and SQLSTATE, without user data). Register it after the other middleware so the
+// handlers see its writer.
+func ErrorLog(k *togo.Kernel) { k.UseMiddleware(errlog.Middleware(k.Log)) }
+
+// ErrorLogAllow sets the table and column names the 5xx log may name: the names the server's own
+// embedded schema files create. Any other table or column is left out of the log line.
+func ErrorLogAllow(names []string) { errlog.AllowIdentifiers(names) }

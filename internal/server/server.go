@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"runtime/debug"
@@ -21,11 +22,14 @@ import (
 	"github.com/togo-framework/togo"
 
 	"github.com/fadymondy/zekra/internal/account"
+	accountschema "github.com/fadymondy/zekra/internal/account/schema"
 	"github.com/fadymondy/zekra/internal/app"
+	circlexoschema "github.com/fadymondy/zekra/internal/circlexo"
 	graphgen "github.com/fadymondy/zekra/internal/graph/gen"
 	"github.com/fadymondy/zekra/internal/graph/resolvers"
 	_ "github.com/fadymondy/zekra/internal/plugins" // blank-imports installed plugins (togo install)
 	"github.com/fadymondy/zekra/internal/rest"
+	"github.com/fadymondy/zekra/internal/schemacheck"
 )
 
 // Boot builds the kernel + app and mounts REST, GraphQL, health, and SSE on the
@@ -55,9 +59,11 @@ func Boot() *app.App {
 	k.Router.Handle(k.Config.GraphQLPath, gql)
 	k.Router.Handle("/graphql/play", playground.Handler("Zekra GraphQL", k.Config.GraphQLPath))
 
+	schema = newSchemaChecker(a)
+	brainplugin.ErrorLog(k)
+	brainplugin.ErrorLogAllow(SchemaIdentifiers())
 	k.Router.Get("/api/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"status":"ok","service":"zekra","togo":%q}`, togoVersion())
+		healthHandler(k.Log, schemaOrNil())(w, r)
 	})
 
 	// Resource registry for the admin dashboard — auto-discovers tables from the
@@ -174,4 +180,126 @@ func OpenAPI() ([]byte, error) {
 	rest.RegisterRoutes(api, nil)
 	account.RegisterOpenAPI(api)
 	return api.OpenAPI().YAML()
+}
+
+// schema is the running server's schema-vs-binary check (nil when there is no Postgres or the check is off).
+var schema *schemacheck.Checker
+
+// SchemaSources are the embedded schema files this binary ships (brain, account, CircleXO).
+func SchemaSources() []schemacheck.Source {
+	return []schemacheck.Source{
+		{Name: "brain", SQL: brainplugin.SchemaSQL()},
+		{Name: "account", SQL: accountschema.SQL()},
+		{Name: "circlexo", SQL: circlexoschema.SQL()},
+	}
+}
+
+// SchemaIdentifiers lists the table and column names the embedded schema files create: the only
+// names the 5xx log is allowed to print (a name from anywhere else could be user data).
+func SchemaIdentifiers() []string {
+	var out []string
+	for _, t := range schemacheck.Expected(SchemaSources()...) {
+		out = append(out, t.Name)
+		out = append(out, t.Columns...)
+	}
+	return out
+}
+
+// SchemaChecker returns the check Boot created (nil when off). cmd/api uses it for the boot policy.
+func SchemaChecker() *schemacheck.Checker { return schema }
+
+// SchemaCheckMode is ZEKRA_SCHEMA_CHECK: "warn" (default: log it, answer /api/health 503), "fail"
+// (also exit at boot; for a platform that only looks at whether the process started) or "off".
+func SchemaCheckMode() string {
+	switch v := strings.ToLower(strings.TrimSpace(os.Getenv("ZEKRA_SCHEMA_CHECK"))); v {
+	case "fail", "off":
+		return v
+	default:
+		return "warn"
+	}
+}
+
+// schemaOrNil avoids a typed-nil interface: a nil *Checker must read as "no check".
+func schemaOrNil() schemaStatus {
+	if schema == nil {
+		return nil
+	}
+	return schema
+}
+
+func newSchemaChecker(a *app.App) *schemacheck.Checker {
+	if a == nil || a.SQLDB == nil || SchemaCheckMode() == "off" {
+		return nil
+	}
+	if drv := a.Kernel.Config.DBDriver; drv != "pgx" && drv != "postgres" {
+		return nil
+	}
+	return schemacheck.NewChecker(a.SQLDB, SchemaSources()...)
+}
+
+// schemaStatus is what healthHandler needs from the schema check (a *schemacheck.Checker).
+type schemaStatus interface {
+	Status(ctx context.Context) (schemacheck.Result, error)
+}
+
+// healthHandler answers /api/health. It is 200 only when the database has been READ and has every
+// table and column the binary's schema files create:
+//   - schema behind  -> 503 {"status":"schema_behind","gaps":N} (names are in the log and in
+//     `zekra schema-check`, not on a public endpoint);
+//   - schema not verifiable (the catalog cannot be read, and there is no good result from the last
+//     couple of minutes to lean on) -> 503 {"status":"schema_unverified"}. "Could not look" is not
+//     "healthy": a platform that swaps traffic on a 2xx must not swap to a binary nobody checked.
+//     A database that restarts for a minute does not flap it (the last good result stands in for
+//     schemacheck.Checker.MaxStale).
+//
+// A nil check (no Postgres, or ZEKRA_SCHEMA_CHECK=off) answers plain 200 ok.
+func healthHandler(log *slog.Logger, c schemaStatus) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if c == nil {
+			_, _ = fmt.Fprintf(w, `{"status":"ok","service":"zekra","togo":%q}`, togoVersion())
+			return
+		}
+		res, err := c.Status(r.Context())
+		switch {
+		case err != nil:
+			if log != nil {
+				log.Warn("health: schema could not be verified", "err", err) // a typed error: stage + kind, no driver text
+			}
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = fmt.Fprintf(w, `{"status":"schema_unverified","service":"zekra","togo":%q,"schema":"unverified"}`, togoVersion())
+		case res.Behind():
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = fmt.Fprintf(w, `{"status":"schema_behind","service":"zekra","togo":%q,"schema":"behind","gaps":%d}`, togoVersion(), res.Count())
+		default:
+			_, _ = fmt.Fprintf(w, `{"status":"ok","service":"zekra","togo":%q,"schema":"ok"}`, togoVersion())
+		}
+	}
+}
+
+// CheckSchemaAtBoot logs the schema gaps (names only) and reports whether the process should stop:
+// true only in "fail" mode. Called by cmd/api after Boot.
+func CheckSchemaAtBoot(ctx context.Context, log *slog.Logger) (stop bool) {
+	c := schema
+	if c == nil {
+		return false
+	}
+	res, err := c.Status(ctx)
+	if err != nil {
+		// Not "fine": the schema could not be checked. /api/health answers 503 until it can; in fail
+		// mode the process does not start on a schema nobody verified.
+		log.Error("schema check could not read the catalog: the schema is unverified", "err", err, "mode", SchemaCheckMode())
+		return SchemaCheckMode() == "fail"
+	}
+	if !res.Behind() {
+		log.Info("schema check ok", "tables", res.Checked)
+		return false
+	}
+	log.Error("DATABASE SCHEMA IS BEHIND THIS BINARY: apply schema before binary (DEPLOY.md). /api/health answers 503 until it is applied",
+		"gaps", res.Count(), "mode", SchemaCheckMode())
+	for _, l := range res.Lines() {
+		log.Error("schema gap", "detail", l)
+	}
+	return SchemaCheckMode() == "fail"
 }

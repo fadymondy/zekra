@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/togo-framework/brain/internal/errlog"
 )
 
 func randHex(n int) string {
@@ -130,7 +132,7 @@ func (s *Service) Recall(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.Store.Recall(r.Context(), q)
 	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, unavailable(err))
+		writeUnavailable(w, err)
 		return
 	}
 	s.hub.publish("recall", map[string]any{"namespace": q.Namespace, "count": len(res)})
@@ -178,7 +180,7 @@ func (s *Service) Search(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.Store.Search(r.Context(), q)
 	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, unavailable(err))
+		writeUnavailable(w, err)
 		return
 	}
 	s.hub.publish("search", map[string]any{"count": len(res.Results)})
@@ -212,7 +214,7 @@ func (s *Service) Retain(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, apiErr("invalid_argument", err.Error()))
 			return
 		}
-		writeJSON(w, http.StatusServiceUnavailable, unavailable(err))
+		writeUnavailable(w, err)
 		return
 	}
 	s.hub.publish("retain", map[string]any{"namespace": in.Namespace, "decision": res.Decision})
@@ -261,7 +263,7 @@ func (s *Service) Dedup(w http.ResponseWriter, r *http.Request) {
 	}
 	n, err := s.Store.DedupSource(r.Context(), q.Namespace, q.SourceKind)
 	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, unavailable(err))
+		writeUnavailable(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"namespace": q.Namespace, "sourceKind": q.SourceKind, "invalidated": n})
@@ -1004,8 +1006,15 @@ func writeErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrGraphConflict), errors.Is(err, ErrEntityHasNote), errors.Is(err, ErrConflict):
 		writeJSON(w, http.StatusConflict, apiErr("conflict", err.Error()))
 	default:
-		writeJSON(w, http.StatusServiceUnavailable, unavailable(err))
+		writeUnavailable(w, err)
 	}
+}
+
+// writeUnavailable answers 503 for an error no handler mapped to something more specific, and records
+// the cause for the server log (errlog): the response says only that the request failed, the log says why.
+func writeUnavailable(w http.ResponseWriter, err error) {
+	errlog.Record(w, err)
+	writeJSON(w, http.StatusServiceUnavailable, unavailable(err))
 }
 
 // unavailable maps a not-yet-wired provider error to a structured, honest
@@ -1015,5 +1024,11 @@ func unavailable(err error) map[string]any {
 	if errors.Is(err, ErrNoEmbedder) {
 		code = "no_embedder"
 	}
-	return map[string]any{"error": map[string]string{"code": code, "message": err.Error()}}
+	msg := err.Error()
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		// A database error is not for the client (it names tables and columns); the cause is in the server log.
+		msg = "the request could not be completed; the server logged the cause"
+	}
+	return map[string]any{"error": map[string]string{"code": code, "message": msg}}
 }

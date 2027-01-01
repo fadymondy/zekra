@@ -13,6 +13,7 @@
   "common.search": "بحث",
   "common.loading": "جارٍ التحميل…",
   "common.refresh": "تحديث",
+  "common.pageError": "حدث خطأ في هذه الصفحة. باقي التطبيق ما زال يعمل.",
   "common.retry": "حاول مرة أخرى",
   "common.copied": "تم النسخ",
   "common.copy": "نسخ",

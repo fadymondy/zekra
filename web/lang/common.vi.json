@@ -14,6 +14,7 @@
   "common.search": "Tìm kiếm",
   "common.loading": "Đang tải…",
   "common.refresh": "Làm mới",
+  "common.pageError": "Đã xảy ra lỗi ở trang này. Phần còn lại của ứng dụng vẫn hoạt động.",
   "common.retry": "Thử lại",
   "common.copied": "Đã sao chép",
   "common.copy": "Sao chép",

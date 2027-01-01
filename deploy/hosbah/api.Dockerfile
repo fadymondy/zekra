@@ -19,4 +19,7 @@ COPY --from=api /out/zekra /app/zekra
 COPY lang/ /app/lang/
 ENV ADDR=:8080
 EXPOSE 8080 50051
+# /api/health is 503 while the database schema is behind this binary (DEPLOY.md), so the container
+# reads "unhealthy" instead of looking fine.
+HEALTHCHECK --interval=30s --timeout=6s --start-period=90s --retries=3 CMD ["/app/zekra", "healthcheck"]
 ENTRYPOINT ["/app/zekra"]

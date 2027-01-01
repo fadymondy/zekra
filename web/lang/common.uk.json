@@ -14,6 +14,7 @@
   "common.search": "Пошук",
   "common.loading": "Завантаження…",
   "common.refresh": "Оновити",
+  "common.pageError": "На цій сторінці сталася помилка. Решта застосунку працює.",
   "common.retry": "Спробувати ще раз",
   "common.copied": "Скопійовано",
   "common.copy": "Копіювати",

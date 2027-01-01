@@ -14,6 +14,7 @@
   "common.search": "Suchen",
   "common.loading": "Wird geladen…",
   "common.refresh": "Aktualisieren",
+  "common.pageError": "Auf dieser Seite ist etwas schiefgelaufen. Der Rest der App funktioniert weiterhin.",
   "common.retry": "Erneut versuchen",
   "common.copied": "Kopiert",
   "common.copy": "Kopieren",

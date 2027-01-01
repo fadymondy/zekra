@@ -14,6 +14,7 @@
   "common.search": "Cari",
   "common.loading": "Memuat…",
   "common.refresh": "Segarkan",
+  "common.pageError": "Terjadi kesalahan di halaman ini. Bagian lain aplikasi tetap berfungsi.",
   "common.retry": "Coba lagi",
   "common.copied": "Disalin",
   "common.copy": "Salin",
