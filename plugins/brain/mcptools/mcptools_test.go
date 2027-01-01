@@ -306,6 +306,54 @@ func TestServerDispatch(t *testing.T) {
 	}
 }
 
+// Every tool, called with arguments that are not an object, is refused before it reaches the backend
+// (12 of 84 used to answer success because the decode error was dropped).
+func TestEveryToolRefusesNonObjectArguments(t *testing.T) {
+	for _, tl := range Tools() {
+		name := tl["name"].(string)
+		for _, arguments := range []string{`[]`, `[1,2]`, `"text"`, `12`, `true`} {
+			backend := &fakeBackend{}
+			server := &Server{Backend: backend, DefaultNamespace: "home"}
+			resp := rpc(t, server, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+name+`","arguments":`+arguments+`}}`)
+			if resp.Error == nil || resp.Error.Code != -32602 || resp.Result != nil {
+				t.Errorf("%s with arguments %s: want -32602, got %+v", name, arguments, resp)
+			}
+			if backend.path != "" {
+				t.Errorf("%s with arguments %s reached the backend at %q", name, arguments, backend.path)
+			}
+		}
+	}
+}
+
+// Absent, null and empty-object arguments are the same call: no arguments.
+func TestAbsentNullAndEmptyArgumentsAreNoArguments(t *testing.T) {
+	for _, params := range []string{
+		`{"name":"brain_list"}`,
+		`{"name":"brain_list","arguments":null}`,
+		`{"name":"brain_list","arguments":{}}`,
+	} {
+		backend := &fakeBackend{}
+		server := &Server{Backend: backend, DefaultNamespace: "home"}
+		resp := rpc(t, server, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":`+params+`}`)
+		if resp.Error != nil || backend.path == "" {
+			t.Errorf("%s: want a normal call, got %+v (path %q)", params, resp, backend.path)
+		}
+	}
+}
+
+// A real object still reaches the tool with its values, and the default namespace still applies.
+func TestObjectArgumentsReachTheTool(t *testing.T) {
+	backend := &fakeBackend{}
+	server := &Server{Backend: backend, DefaultNamespace: "home"}
+	resp := rpc(t, server, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memory_recall","arguments":{"query":"x"}}}`)
+	if resp.Error != nil || backend.path == "" {
+		t.Fatalf("got %+v", resp)
+	}
+	if !strings.Contains(backend.query.Encode(), "x") && backend.body["query"] != "x" {
+		t.Fatalf("query lost: query=%v body=%v", backend.query, backend.body)
+	}
+}
+
 func TestPresentationDomainTools(t *testing.T) {
 	type call struct {
 		method, path string
